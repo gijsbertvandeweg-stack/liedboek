@@ -1366,13 +1366,9 @@ VIEWS.songs = () => {
   <div class="toolbar"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst…" value="${esc(ui.q)}">
   <div class="chips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}
   <select id="sort"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option></select></div></div>
-  ${localStorage.getItem('liedboek-ophalen') ? '' : `<div class="list" style="padding-bottom:0"><div class="card hint" id="getHint"><b>📥 Je liederen ophalen</b>
-    <p>Staan je liederen in een Liedboek-backup (zip), bijvoorbeeld in Google Drive? Tik op <b>Ophalen</b> en kies dat bestand. Dat doe je één keer; daarna staat alles op dit apparaat.</p>
-    <div class="row-actions"><button class="btn" id="hintGo">📥 Ophalen</button><button class="btn sec" id="hintNo">Niet nodig</button></div></div></div>`}
   <div id="list" class="list"></div><button class="fab" id="fab" aria-label="Lied toevoegen">＋</button>`;
   $('#sort').value = ui.sort;
   if (ui.filter === 'lists') { $('#sort').hidden = true; $('#q').placeholder = 'Zoek een playlist…'; }
-  if ($('#getHint')) { $('#hintGo').onclick = pickBackup; $('#hintNo').onclick = () => { localStorage.setItem('liedboek-ophalen', 'nee'); $('#getHint').parentNode.remove(); }; }
   const draw = () => {
     const q = ui.q.toLowerCase().trim();
     if (ui.filter === 'lists') { $('#list').innerHTML = playlistsHtml(q); return; }
@@ -1928,7 +1924,11 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches;
 VIEWS.more = async () => {
   const st = S.settings;
+  const fetchDone = ['klaar', 'meer-nee'].includes(localStorage.getItem('liedboek-ophalen'));
   app.innerHTML = `<header class="top"><h1>Meer</h1></header><div class="wrap">
+    ${fetchDone ? '' : `<div class="card hint" id="getHint"><h3>📥 Je liederen ophalen</h3>
+      <p>Staan je liederen in een Liedboek-backup (zip), bijvoorbeeld in Google Drive? Tik op <b>Ophalen</b>, dan <b>☰ → Google Drive</b>, en kies dat bestand. Dat doe je één keer; daarna staat alles op dit apparaat.</p>
+      <div class="row-actions"><button class="btn" id="hintGo">📥 Ophalen</button><button class="btn sec" id="hintNo">Niet nodig</button></div></div>`}
     <div class="card"><h3>📲 Op je tablet zetten</h3>
       ${isStandalone() ? '<p style="margin:0">✔ Liedboek draait als losse app. Alles werkt ook zonder internet.</p>' : `
       <p style="margin-top:0">Installeer Liedboek als losse app. Daarna start je hem vanaf je startscherm, zonder adresbalk, en werkt alles ook zonder internet.</p>
@@ -1969,6 +1969,7 @@ VIEWS.more = async () => {
       <li>In een playlist onthoudt elk lied zijn eigen toonsoort.</li></ul>
       <p class="muted" style="font-size:12px;margin-bottom:0">Akkoordgrepen: chords-db (MIT-licentie). PDF-weergave: pdf.js (Apache-licentie).</p></div>
   </div>`;
+  if ($('#getHint')) { $('#hintGo').onclick = pickBackup; $('#hintNo').onclick = () => { localStorage.setItem('liedboek-ophalen', 'meer-nee'); $('#getHint').remove(); }; }
   $('#iFiles').onclick = pickAndImport; $('#iFolder').onclick = pickFolder; $('#iPaste').onclick = () => pasteDialog();
   $('#metro').onclick = () => Metro.open(null);
   const ib = $('#install'); if (ib) ib.onclick = async () => { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome === 'accepted') toast('Geïnstalleerd ✔'); VIEWS.more(); };
