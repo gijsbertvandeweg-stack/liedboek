@@ -27,6 +27,9 @@ button:disabled{opacity:.4}
 .top h1 small{display:block;font-size:13px;font-weight:400;color:var(--muted)}
 .icon{border:0;background:var(--accent-soft);color:var(--accent);width:40px;height:40px;border-radius:12px;font-size:20px;display:inline-flex;align-items:center;justify-content:center;flex:none}
 .icon.plain{background:transparent}
+svg.ico{display:inline-block;vertical-align:-5px;flex:none}
+.mh b{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.mh svg.ico{width:20px;height:20px}
+.btn svg.ico{width:20px;height:20px;vertical-align:-4px}
 .btn{border:0;background:var(--accent);color:#fff;padding:10px 16px;border-radius:12px;font-weight:600;display:inline-block}
 .btn.sec{background:var(--accent-soft);color:var(--accent)}
 .btn.danger{background:transparent;color:var(--danger);border:1px solid var(--danger)}
@@ -172,6 +175,8 @@ canvas.ink{position:absolute;left:0;top:0;pointer-events:none;z-index:2}
    Hulpjes
    ========================================================= */
 const $ = (s, r = document) => r.querySelector(s);
+// Metronoom-icoon: piramidevormige kast met slinger en gewichtje
+const METRO_ICON = '<svg class="ico" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h5l4.5 19h-14z"/><path d="M6.6 16.5h10.8"/><path d="M12 16.5 17.5 5"/><rect x="13.6" y="9.2" width="3" height="2.4" rx=".6" transform="rotate(-26 15.1 10.4)" fill="currentColor"/></svg>';
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const app = $('#app');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -561,7 +566,7 @@ const Metro = {
     if (song !== undefined) this.forSong(song);
     if (!this.el) {
       this.el = document.createElement('div'); this.el.className = 'metro'; document.body.appendChild(this.el);
-      this.el.innerHTML = `<div class="mh"><b>♩ Metronoom</b><span class="muted" id="mSong" style="font-size:13px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><button class="x" id="mClose" aria-label="Sluiten">✕</button></div>
+      this.el.innerHTML = `<div class="mh"><b>${METRO_ICON} Metronoom</b><span class="muted" id="mSong" style="font-size:13px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><button class="x" id="mClose" aria-label="Sluiten">✕</button></div>
         <div class="mdots" id="mDots"></div>
         <div class="mbpm"><button id="mMinus">−</button><div class="v"><span id="mBpm"></span><small>slagen per minuut</small></div><button id="mPlus">+</button></div>
         <input type="range" id="mRange" min="30" max="240" step="1">
@@ -580,7 +585,7 @@ const Metro = {
       $('#mSave', e).onclick = async () => {
         if (!this.song) return; this.song.tempo = String(this.bpm); this.song.time = Object.keys(TIME_BEATS).find(k => TIME_BEATS[k] === this.beats) || '';
         await saveSong(this.song); toast(`Tempo ${this.bpm} (${this.song.time}) bewaard bij “${this.song.title}”`);
-        const b = $('#metroBtn'); if (b) b.textContent = '♩ ' + this.bpm;
+        const b = $('#metroBtn'); if (b) b.innerHTML = METRO_ICON + ' ' + this.bpm;
       };
     }
     this.update();
@@ -1362,7 +1367,7 @@ function sortedSongs(list) {
 }
 VIEWS.songs = () => {
   const F = { alle: 'Alle', opwekking: 'Opwekking', pdf: 'Muziek', eigen: 'Eigen', lists: '📋 Playlists' };
-  app.innerHTML = `<header class="top"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom">♩</button><button class="icon" id="impTop" title="Bestanden toevoegen">📂</button></header>
+  app.innerHTML = `<header class="top"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><button class="icon" id="impTop" title="Bestanden toevoegen">📂</button></header>
   <div class="toolbar"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst…" value="${esc(ui.q)}">
   <div class="chips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}
   <select id="sort"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option></select></div></div>
@@ -1398,7 +1403,7 @@ VIEWS.inbox = async () => {
 VIEWS.song = id => openViewer({ songId: id });
 VIEWS.play = (pid, i) => openViewer({ pid, index: +i || 0 });
 let wakeLock = null;
-async function keepAwake() { try { if (wakeLock && !wakeLock.released) return; wakeLock = await navigator.wakeLock?.request('screen'); } catch { } }
+async function keepAwake() { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { } }
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen?.();
   else document.documentElement.requestFullscreen?.().catch(() => toast('Volledig scherm wordt hier niet ondersteund'));
@@ -1415,15 +1420,9 @@ function openViewer(ctx) {
 
   const hasText = !!(song.content || '').trim();
   const isImg = (song.fileType || '').startsWith('image/');
-  const vs = { steps: item ? (item.transpose || 0) : 0, capo: song.capo || 0, chords: true, mode: 'text', auto: false, drawing: false };
-  // PDF tonen, tenzij getransponeerd of met capo: dan staan de juiste akkoorden alleen in de tekstweergave
-  vs.mode = song.pdfId && (!hasText || (song.textFromPdf && !vs.steps && !vs.capo)) ? 'pdf' : 'text';
+  const vs = { steps: item ? (item.transpose || 0) : 0, capo: song.capo || 0, chords: true, mode: song.pdfId && (!hasText || (song.textFromPdf && !(item && item.transpose))) ? 'pdf' : 'text', auto: false, drawing: false };
   const back = pl ? `#/playlist/${pl.id}` : '#/songs';
-  // Scherm aan houden, ook weer na even naar een andere app (dan laat Android het scherm-aan los)
-  keepAwake();
-  const onVis = () => { if (document.visibilityState === 'visible') keepAwake(); };
-  document.addEventListener('visibilitychange', onVis);
-  cleanup.push(() => { document.removeEventListener('visibilitychange', onVis); wakeLock?.release?.(); wakeLock = null; });
+  keepAwake(); cleanup.push(() => { wakeLock?.release?.(); wakeLock = null; });
   if (Metro.el) Metro.forSong(song);
   cleanup.push(() => { if (Metro.song === song) { Metro.song = null; Metro.update(); } });
 
@@ -1453,7 +1452,7 @@ function openViewer(ctx) {
       <div class="grp"><select id="capo" title="Capo">${Array.from({ length: 10 }, (_, i) => `<option value="${i}" ${i === vs.capo ? 'selected' : ''}>${i ? 'Capo ' + i : 'Geen capo'}</option>`).join('')}</select></div>` : ''}
       ${textMode ? '<div class="grp"><button id="fDown" title="Kleiner">A−</button><button id="fUp" title="Groter">A+</button></div>' : ''}
       ${hasText && textMode ? `<div class="grp"><button id="chT" class="${vs.chords ? 'on' : ''}" title="Akkoorden tonen/verbergen">Akk</button><button id="chD" title="Gitaargrepen van dit lied">🎸</button></div>` : ''}
-      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus">✍️</button><button id="metroBtn" title="Metronoom">♩${song.tempo ? ' ' + esc(song.tempo) : ''}</button>
+      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus">✍️</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${song.tempo ? ' ' + esc(song.tempo) : ''}</button>
         <button id="auto" class="${vs.auto ? 'on' : ''}" title="Automatisch scrollen">${vs.auto ? '⏸' : '⏬'}</button>${vs.auto ? `<button id="sDown">−</button><span class="muted" style="min-width:18px;text-align:center">${S.settings.speed}</span><button id="sUp">+</button>` : ''}</div>
       ${hasText && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
       <div class="grp"><button id="fs" title="Volledig scherm">⛶</button></div>
@@ -1462,7 +1461,7 @@ function openViewer(ctx) {
       ${vs.drawing ? inkBarHtml() : ''}`;
     const on = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
     on('tDown', () => setSteps(vs.steps - 1)); on('tUp', () => setSteps(vs.steps + 1));
-    const cp = $('#capo'); if (cp) cp.onchange = async e => { vs.capo = +e.target.value; song.capo = vs.capo; await saveSong(song); toTextIfChanged(); drawAll(); };
+    const cp = $('#capo'); if (cp) cp.onchange = async e => { vs.capo = +e.target.value; song.capo = vs.capo; await saveSong(song); drawAll(); };
     on('fDown', () => { S.settings.font = Math.max(12, S.settings.font - 2); saveSettings(); });
     on('fUp', () => { S.settings.font = Math.min(48, S.settings.font + 2); saveSettings(); });
     on('chT', () => { vs.chords = !vs.chords; drawAll(); });
@@ -1479,20 +1478,14 @@ function openViewer(ctx) {
       const target = keyAfter(baseKey, vs.steps);
       song.content = transposeText(song.content, vs.steps, useFlat(target, song.content));
       if (song.key) song.key = target;
-      song.textFromPdf = false; // de tekst staat nu in een andere toon dan de PDF, dus voortaan de tekst tonen
-      await saveSong(song); toast('Opgeslagen in ' + (target || 'nieuwe toon') + ' ✔');
-      route(); // opnieuw openen via route(), zodat de oude toetsen- en scherm-aan-afhandeling eerst wordt opgeruimd
+      await saveSong(song); toast('Opgeslagen in ' + (target || 'nieuwe toon') + ' ✔'); openViewer(ctx);
     });
     if (vs.drawing) bindInkBar($('#vbar'), () => ink, drawBar);
-  };
-  // Getransponeerd of capo: de PDF verandert niet mee, dus naar de tekst met de juiste akkoorden
-  const toTextIfChanged = () => {
-    if (vs.mode === 'pdf' && hasText && (vs.steps || vs.capo)) { vs.mode = 'text'; toast('De akkoorden in de nieuwe toon staan in de tekstweergave'); }
   };
   const setSteps = async n => {
     vs.steps = n; if (vs.steps > 6) vs.steps -= 12; if (vs.steps < -6) vs.steps += 12;
     if (item) { item.transpose = vs.steps; await savePlaylist(pl); }
-    toTextIfChanged(); drawAll();
+    drawAll();
   };
   const drawBody = () => {
     const body = $('#body');
@@ -1536,15 +1529,8 @@ function openViewer(ctx) {
     pv.disabled = ctx.index === 0; nx.disabled = ctx.index >= pl.items.length - 1;
     pv.onclick = () => goto(-1); nx.onclick = () => goto(1);
   }
-  // Voetpedaal en toetsen. Alleen in een tekstveld of als er een venster open is doen ze hun gewone werk.
-  // Na een tik op een knop (bijv. ♩ of ⛶) heeft die knop de focus: het pedaal moet dan gewoon blijven werken.
-  const typing = el => !!el?.closest?.('textarea,[contenteditable="true"]') || (el?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(el.type));
-  const PEDAL_KEYS = ['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', ' '];
   const onKey = e => {
-    if (!PEDAL_KEYS.includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || $('#modalBg')) return;
-    e.preventDefault();
-    // focus van de knop halen, anders 'drukt' de spatie van het pedaal die knop nog eens in
-    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    if (e.target.closest('input,textarea,select,button,.metro') || $('#modalBg')) return;
     const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 4;
     const atTop = window.scrollY <= 2;
     if (e.key === 'ArrowRight') { goto(1); e.preventDefault(); }
@@ -1577,8 +1563,6 @@ VIEWS.edit = id => {
   const isNew = id === 'new';
   const song = isNew ? newSong() : structuredClone(songById(id) || newSong());
   const keys = ['', ...MAJ_KEYS, ...MIN_KEYS];
-  // Een toonsoort die niet in de lijst staat (bijv. C#, Gb of D#m) erbij zetten, anders gaat hij bij Opslaan verloren
-  if (song.key && !keys.includes(song.key)) keys.splice(1, 0, song.key);
   const isImg = (song.fileType || '').startsWith('image/');
   app.innerHTML = `<header class="top"><a class="icon plain" href="${isNew ? '#/songs' : '#/song/' + song.id}">✕</a><h1>${isNew ? 'Nieuw lied' : 'Bewerken'}</h1><button class="btn" id="save">Opslaan</button></header>
   <div class="wrap">
@@ -1678,8 +1662,7 @@ VIEWS.playlists = () => {
 };
 VIEWS.playlist = id => {
   const pl = S.playlists.find(p => p.id === id); if (!pl) return go('#/playlists');
-  let removed = false; // na verwijderen niet meer opslaan, anders komt de playlist terug
-  const save = debounce(() => { if (!removed) savePlaylist(pl); }, 400);
+  const save = debounce(() => savePlaylist(pl), 400);
   app.innerHTML = `<header class="top"><a class="icon plain" href="#/playlists">←</a><h1>${esc(pl.name)}<small>${esc(niceDate(pl.date))}</small></h1>
     <button class="icon" id="share" title="Delen / kopiëren">⤴︎</button><button class="btn" id="start" ${pl.items.length ? '' : 'disabled'}>▶ Start</button></header>
   <div class="wrap">
@@ -1730,7 +1713,7 @@ VIEWS.playlist = id => {
   $('#dup').onclick = async () => { const c = { ...structuredClone(pl), id: uid(), name: pl.name + ' (kopie)', date: nextSunday(), created: Date.now() }; await savePlaylist(c); go('#/playlist/' + c.id); };
   $('#del').onclick = async () => {
     if (!await confirmBox('Playlist verwijderen?', `“${pl.name}” wordt verwijderd. De liederen zelf blijven bewaard.`, 'Verwijderen')) return;
-    removed = true; await DB.del('playlists', pl.id); S.playlists = S.playlists.filter(p => p.id !== pl.id); go('#/playlists');
+    await DB.del('playlists', pl.id); S.playlists = S.playlists.filter(p => p.id !== pl.id); go('#/playlists');
   };
   draw();
 };
@@ -1752,8 +1735,7 @@ VIEWS.notes = () => {
 VIEWS.note = id => {
   const n = S.notes.find(x => x.id === id); if (!n) return go('#/notes');
   n.ink ||= [];
-  let removed = false; // na verwijderen niet meer opslaan, anders komt de notitie terug
-  const save = debounce(() => { if (!removed) saveNote(n); }, 400);
+  const save = debounce(() => saveNote(n), 400);
   app.innerHTML = `<header class="top"><a class="icon plain" href="#/notes">←</a><h1>Notitie</h1><button class="icon" id="del" title="Verwijderen">🗑</button></header>
   <div class="wrap"><input type="text" id="nt" value="${esc(n.title)}" placeholder="Titel" style="font-size:20px;font-weight:600">
     <div class="grid2"><div><label class="f">Datum</label><input type="date" id="nd" value="${esc(n.date)}"></div>
@@ -1776,8 +1758,8 @@ VIEWS.note = id => {
   ink.setDrawing(true);
   const drawNbar = () => { $('#nbar').innerHTML = inkBarHtml(); bindInkBar($('#nbar'), () => ink, drawNbar); };
   drawNbar();
-  $('#del').onclick = async () => { if (!await confirmBox('Notitie verwijderen?', 'Dit kan niet ongedaan worden gemaakt.', 'Verwijderen')) return; removed = true; await DB.del('notes', n.id); S.notes = S.notes.filter(x => x.id !== n.id); go('#/notes'); };
-  cleanup.push(() => { ink.destroy(); if (removed) return; if (!n.title && !n.text && !n.ink.length && S.notes.includes(n)) { DB.del('notes', n.id); S.notes = S.notes.filter(x => x !== n); } else saveNote(n); });
+  $('#del').onclick = async () => { if (!await confirmBox('Notitie verwijderen?', 'Dit kan niet ongedaan worden gemaakt.', 'Verwijderen')) return; await DB.del('notes', n.id); S.notes = S.notes.filter(x => x.id !== n.id); go('#/notes'); };
+  cleanup.push(() => { ink.destroy(); if (!n.title && !n.text && !n.ink.length && S.notes.includes(n)) { DB.del('notes', n.id); S.notes = S.notes.filter(x => x !== n); } else saveNote(n); });
 };
 
 /* ---------- Akkoordenboek ---------- */
@@ -1966,7 +1948,7 @@ VIEWS.more = async () => {
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Hele map kiezen</b> is voor een map op je tablet of een USB-stick. Submappen worden labels, bijv. <i>kerst</i>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van OnSong overstappen?</b> Maak in OnSong een backup (bijv. naar Google Drive) en kies dat <b>.backup</b>-bestand hier. Je liederen en sets komen er dan in. Bestanden die er al in staan worden overgeslagen.</p></div>
     <div class="card"><h3>🎸 Gereedschap</h3>
-      <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords">🎸 Akkoordenboek</a><button class="btn sec" id="metro">♩ Metronoom</button></div></div>
+      <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords">🎸 Akkoordenboek</a><button class="btn sec" id="metro">${METRO_ICON} Metronoom</button></div></div>
     <div class="card"><h3>🎶 Over de koppeling met Opwekking</h3>
       <p style="margin:0 0 8px">Opwekking heeft geen open koppeling voor andere apps (de koppeling met OnSong is een gesloten samenwerking). Zo krijg je de liederen er tóch in:</p>
       <ol style="margin:0;padding-left:20px">
