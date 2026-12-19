@@ -302,6 +302,9 @@ async function saveSong(s) { s.updated = Date.now(); await DB.put('songs', s); c
 async function savePlaylist(p) { p.updated = Date.now(); await DB.put('playlists', p); const i = S.playlists.findIndex(x => x.id === p.id); i < 0 ? S.playlists.push(p) : (S.playlists[i] = p); }
 async function saveNote(n) { n.updated = Date.now(); await DB.put('notes', n); const i = S.notes.findIndex(x => x.id === n.id); i < 0 ? S.notes.push(n) : (S.notes[i] = n); }
 const songById = id => S.songs.find(s => s.id === id);
+// Opwekking-liederen zijn bladmuziek of akkoorden. Zonder keuze (alle oude liederen) is het bladmuziek.
+const isOpw = s => s.source === 'opwekking' || !!s.number;
+const opwSoort = s => s.opwSoort === 'akkoorden' ? 'akkoorden' : 'bladmuziek';
 function newSong(o = {}) { return { id: uid(), title: '', artist: '', number: '', source: 'eigen', key: '', capo: 0, tempo: '', time: '', tags: '', content: '', notes: '', pdfId: null, fileType: '', ink: {}, created: Date.now(), ...o }; }
 
 /* =========================================================
@@ -1089,15 +1092,20 @@ async function importDialog(list) {
   const lines = [...onsong.map(o => `🎵 OnSong-backup <span class="muted">(${esc(o.name)})</span>`), ...Object.entries(kinds).map(([k, n]) => `${n}× ${names[k]}`)];
   if (!lines.length) { closeModal(); return toast(bad.length ? 'Dit bestand kon niet geopend worden' : 'Hier zitten geen liederen in', 3500); }
   const plainNum = use.some(it => /^\s*\d{1,4}(?!\d)/.test(it.name));
+  const hasOpw = onsong.length || use.some(it => parseSongName(it.name, true).number);
+  const onlyText = use.length && use.every(it => it.kind === 'text' || it.kind === 'docx');
   const m = modal(`<h2>Liederen toevoegen</h2>
     <p style="margin-top:0">${lines.join('<br>')}</p>
     ${skip ? `<p class="muted" style="margin-top:0;font-size:13px">${skip} ${skip === 1 ? 'bestand is' : 'bestanden zijn'} geen bladmuziek en ${skip === 1 ? 'wordt' : 'worden'} overgeslagen.</p>` : ''}
     ${onsong.length ? `<p class="muted" style="font-size:13px">Uit OnSong komen je liederen (PDF's en akkoorden) en je sets als playlists.</p>` : ''}
+    ${hasOpw ? `<label class="f" style="margin-top:4px">Opwekking-liederen hieruit komen onder</label>
+      <div class="chips" style="margin-bottom:6px"><label class="pick" style="margin:0"><input type="radio" name="oSoort" value="bladmuziek" ${onlyText ? '' : 'checked'}><span>Opwekking Bladmuziek</span></label>
+      <label class="pick" style="margin:0"><input type="radio" name="oSoort" value="akkoorden" ${onlyText ? 'checked' : ''}><span>Opwekking Akkoorden</span></label></div>` : ''}
     ${plainNum ? `<label class="pick"><input type="checkbox" id="oOpw" checked><span>Een los nummer aan het begin van de bestandsnaam is een <b>Opwekking-nummer</b></span></label>` : ''}
     ${kinds.pdf || onsong.length ? `<label class="pick"><input type="checkbox" id="oTxt" ${(kinds.pdf || 0) <= 20 && !onsong.length ? 'checked' : ''}><span>Akkoorden ook als tekst uit de PDF's halen, zodat je kunt transponeren${kinds.pdf > 20 || onsong.length ? ' (duurt bij veel bestanden een stuk langer)' : ''}</span></label>` : ''}
     <p class="muted" style="font-size:13px">Bestanden die er al in staan worden overgeslagen.${use.length + onsong.length > 50 ? ' Bij veel bestanden kan dit even duren: laat Liedboek open en het scherm aan.' : ''}</p>
     <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="oGo">Toevoegen</button></div>`);
-  $('#oGo', m).onclick = () => importFiles({ onsong, items: use, skipped: skipNames, opw: $('#oOpw', m) ? $('#oOpw', m).checked : true, extract: !!$('#oTxt', m)?.checked });
+  $('#oGo', m).onclick = () => importFiles({ onsong, items: use, skipped: skipNames, opw: $('#oOpw', m) ? $('#oOpw', m).checked : true, extract: !!$('#oTxt', m)?.checked, soort: $('input[name=oSoort]:checked', m)?.value || 'bladmuziek' });
 }
 async function sha256(buf) {
   try { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf)); let s = ''; for (const b of h) s += b.toString(16).padStart(2, '0'); return s; }
@@ -1125,18 +1133,18 @@ function goThen(h, fn) {
   if (location.hash === h) { route(); fn(); }
   else { window.addEventListener('hashchange', () => setTimeout(fn, 0), { once: true }); location.hash = h; }
 }
-async function importFiles({ onsong = [], items = [], skipped = [], opw = true, extract = false }) {
+async function importFiles({ onsong = [], items = [], skipped = [], opw = true, extract = false, soort = 'bladmuziek' }) {
   const setProg = progModal('Bezig met toevoegen…');
   await keepAwake();
   const R = { made: [], linked: 0, dup: 0, lists: [], skipped: [...skipped] };
   try {
     const hashes = await hashIndex(setProg);
     for (const o of onsong) {
-      try { await importOnSong(o.z, hashes, R, setProg, opw, extract); } catch (e) { console.warn(e); R.skipped.push(o.name + ' (' + e.message + ')'); }
+      try { await importOnSong(o.z, hashes, R, setProg, opw, extract, soort); } catch (e) { console.warn(e); R.skipped.push(o.name + ' (' + e.message + ')'); }
     }
     for (let i = 0; i < items.length; i++) {
       const it = items[i]; setProg(`${i + 1} van ${items.length}: ${it.name}`, i / items.length);
-      try { await importOne(it, hashes, R, opw, extract); } catch (e) { console.warn(e); R.skipped.push(it.name + ' (' + e.message + ')'); }
+      try { await importOne(it, hashes, R, opw, extract, soort); } catch (e) { console.warn(e); R.skipped.push(it.name + ' (' + e.message + ')'); }
     }
   } finally { wakeLock?.release?.(); wakeLock = null; }
   closeModal();
@@ -1156,7 +1164,7 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
     <div class="actions">${R.lists.length === 1 ? `<a class="btn sec" href="#/playlist/${R.lists[0].id}">Playlist openen</a>` : ''}<button class="btn" data-close>OK</button></div>`));
 }
 // Eén los bestand (of een bestand uit een zip) toevoegen
-async function importOne(it, hashes, R, opw, extract) {
+async function importOne(it, hashes, R, opw, extract, soort = 'bladmuziek') {
   const kind = it.kind, f = await it.load(), buf = await f.arrayBuffer(), hash = await sha256(buf);
   if (hash && hashes.has(hash)) { // staat er al in: wel het label van de map (bijv. "kerst") erbij zetten
     const ex = hashes.get(hash), has = String(ex.tags || '').toLowerCase().split(/\s*,\s*/);
@@ -1172,15 +1180,15 @@ async function importOne(it, hashes, R, opw, extract) {
     song.key ||= meta.key; song.capo ||= meta.capo; song.tags = [song.tags, tags].filter(Boolean).join(', ');
     const ex = song.number ? S.songs.find(s => String(s.number) === String(song.number) && !(s.content || '').trim()) : null;
     const target = ex || song;
-    if (ex) { ex.content = song.content; ex.key ||= song.key; ex.capo ||= song.capo; ex.textFromPdf = false; R.linked++; } else R.made.push(song);
+    if (ex) { ex.content = song.content; ex.key ||= song.key; ex.capo ||= song.capo; ex.textFromPdf = false; R.linked++; } else { if (song.number) song.opwSoort = soort; R.made.push(song); }
     if (hash) { (target.srcHashes ||= []).push(hash); hashes.set(hash, target); }
     await saveSong(target); return;
   }
   const type = kind === 'docx' ? WORD_TYPE : f.type || guessType(it.name) || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg'), id = uid();
   await DB.put('files', { id, name: it.name, type, data: buf });
   let song = meta.number ? S.songs.find(s => String(s.number) === meta.number && !s.pdfId) : null;
-  if (song) { song.pdfId = id; song.fileType = type; song.capo ||= meta.capo; song.key ||= meta.key; R.linked++; }
-  else { song = newSong({ title: meta.title, number: meta.number, source: meta.number ? 'opwekking' : 'eigen', key: meta.key, capo: meta.capo, tags, pdfId: id, fileType: type }); R.made.push(song); }
+  if (song) { song.pdfId = id; song.fileType = type; song.capo ||= meta.capo; song.key ||= meta.key; song.opwSoort = soort; R.linked++; }
+  else { song = newSong({ title: meta.title, number: meta.number, source: meta.number ? 'opwekking' : 'eigen', key: meta.key, capo: meta.capo, tags, pdfId: id, fileType: type, ...(meta.number ? { opwSoort: soort } : {}) }); R.made.push(song); }
   if (hash) { (song.srcHashes ||= []).push(hash); hashes.set(hash, song); }
   if (kind === 'pdf' && extract && !(song.content || '').trim()) {
     try { const txt = await pdfToText(buf); if (looksLikeChords(txt)) { song.content = txt; song.textFromPdf = true; song.key ||= keyFromChord(firstChord(txt)); } } catch (e) { console.warn(e); }
@@ -1208,7 +1216,7 @@ function dateFromTitle(t) {
   if (m && +m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   return '';
 }
-async function importOnSong(z, hashes, R, setProg, opw, extract) {
+async function importOnSong(z, hashes, R, setProg, opw, extract, soort = 'bladmuziek') {
   setProg('OnSong-backup lezen…', 0);
   const sq = sqliteOpen(await zipRead(z, z.list.find(e => /(^|\/)OnSong\.sqlite3$/.test(e.name))));
   const songs = sq.rows('Song').filter(s => !s.deleted && !/^(welcome_|template_)/.test(String(s.ID)));
@@ -1220,7 +1228,7 @@ async function importOnSong(z, hashes, R, setProg, opw, extract) {
     try {
       const have = S.songs.find(x => x.onsongId === s.ID); if (have) { idMap[s.ID] = have.id; R.dup++; continue; }
       const meta = parseSongName(title, opw);
-      const song = newSong({ title: meta.title, number: meta.number, source: meta.number ? 'opwekking' : 'eigen', artist: String(s.byline || ''), key: keyFromChord(s.key) || meta.key, capo: +s.capo || meta.capo || 0, tempo: +s.tempo > 0 ? String(Math.round(s.tempo)) : String(onsongExtra(s.notes).tempo || ''), time: String(onsongExtra(s.notes).timeSignature || ''), tags: [meta.tag, s.keywords].filter(Boolean).join(', '), notes: onsongNotes(s.notes), onsongId: s.ID });
+      const song = newSong({ ...(meta.number ? { opwSoort: soort } : {}), title: meta.title, number: meta.number, source: meta.number ? 'opwekking' : 'eigen', artist: String(s.byline || ''), key: keyFromChord(s.key) || meta.key, capo: +s.capo || meta.capo || 0, tempo: +s.tempo > 0 ? String(Math.round(s.tempo)) : String(onsongExtra(s.notes).tempo || ''), time: String(onsongExtra(s.notes).timeSignature || ''), tags: [meta.tag, s.keywords].filter(Boolean).join(', '), notes: onsongNotes(s.notes), onsongId: s.ID });
       const content = String(s.content || '').trim();
       if (!s.usefile && content && content.replace(/\s+/g, ' ') !== title) {
         const p = parsePasted(content, song.title);
@@ -1271,7 +1279,7 @@ function pasteDialog(prefill = '') {
     <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="pasteOk">Opslaan</button></div>`);
   $('#pasteOk', m).onclick = async () => {
     const t = $('#pasteTxt', m).value; if (!t.trim()) return;
-    const s = parsePasted(t); await saveSong(s); closeModal(); go('#/song/' + s.id);
+    const s = parsePasted(t); if (s.number) s.opwSoort = 'akkoorden'; await saveSong(s); closeModal(); go('#/song/' + s.id);
   };
 }
 async function pickAndImport() { const files = await pickFiles(''); if (files.length) importDialog(files); }
@@ -1366,7 +1374,8 @@ function sortedSongs(list) {
   });
 }
 VIEWS.songs = () => {
-  const F = { alle: 'Alle', opwekking: 'Opwekking', pdf: 'Muziek', eigen: 'Eigen', lists: '📋 Playlists' };
+  const F = { alle: 'Alle', opwAk: 'Opwekking Akkoorden', opwBl: 'Opwekking Bladmuziek', pdf: 'Muziek', eigen: 'Eigen', lists: '📋 Playlists' };
+  if (ui.filter === 'opwekking') ui.filter = 'opwBl';
   app.innerHTML = `<header class="top"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><button class="icon" id="impTop" title="Bestanden toevoegen">📂</button></header>
   <div class="toolbar"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst…" value="${esc(ui.q)}">
   <div class="chips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}
@@ -1377,7 +1386,8 @@ VIEWS.songs = () => {
   const draw = () => {
     const q = ui.q.toLowerCase().trim();
     if (ui.filter === 'lists') { $('#list').innerHTML = playlistsHtml(q); return; }
-    let list = S.songs.filter(s => ui.filter === 'alle' || (ui.filter === 'pdf' ? s.pdfId : ui.filter === 'opwekking' ? (s.source === 'opwekking' || s.number) : s.source === 'eigen'));
+    const f = ui.filter;
+    let list = S.songs.filter(s => f === 'alle' || (f === 'pdf' ? s.pdfId : f === 'opwAk' ? isOpw(s) && opwSoort(s) === 'akkoorden' : f === 'opwBl' ? isOpw(s) && opwSoort(s) === 'bladmuziek' : s.source === 'eigen'));
     if (q) list = list.filter(s => (s.title + ' ' + s.artist + ' ' + s.number + ' ' + s.tags + ' ' + s.content).toLowerCase().includes(q));
     list = sortedSongs(list);
     $('#list').innerHTML = list.map(s => `<a class="row" href="#/song/${s.id}"><span class="num ${s.number ? '' : 'empty'}">${esc(s.number)}</span>
@@ -1593,7 +1603,7 @@ VIEWS.edit = id => {
     <div class="grid4"><div><label class="f">Toonsoort</label><select id="e_key">${keys.map(k => `<option ${k === song.key ? 'selected' : ''} value="${k}">${k || '— automatisch —'}</option>`).join('')}</select></div>
       <div><label class="f">Tempo (BPM)</label><input type="text" inputmode="numeric" id="e_tempo" value="${esc(song.tempo)}" placeholder="bijv. 72"></div>
       <div><label class="f">Maatsoort</label><select id="e_time"><option value="">—</option>${Object.keys(TIME_BEATS).map(t => `<option ${t === song.time ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <div><label class="f">Soort</label><select id="e_source"><option value="eigen">Eigen</option><option value="opwekking">Opwekking</option></select></div></div>
+      <div><label class="f">Soort</label><select id="e_source"><option value="eigen">Eigen</option><option value="opwekking">Opwekking Bladmuziek</option><option value="opwekking-akkoorden">Opwekking Akkoorden</option></select></div></div>
     <label class="f">Labels (bijv. kerst, avondmaal, snel)</label><input type="text" id="e_tags" value="${esc(song.tags)}">
     <div style="display:flex;align-items:center;gap:8px;margin-top:14px"><label class="f" style="flex:1;margin:0">Tekst met akkoorden</label>
       <button class="chip" id="prevBtn">👁 Voorbeeld</button><button class="chip" id="helpBtn">❓ Uitleg</button></div>
@@ -1617,14 +1627,15 @@ Opmerking: {c: 2x spelen}</div>
       ${song.pdfId && attachKind(song) === 'pdf' ? '<button class="btn sec" id="pdfText">Tekst uit PDF halen</button>' : ''}${song.pdfId ? '<button class="btn danger" id="pdfDel">Bestand verwijderen</button>' : ''}</div></div>
     ${isNew ? '' : '<button class="btn danger" id="del" style="margin:10px 0 40px">🗑 Lied verwijderen</button>'}
   </div>`;
-  $('#e_source').value = song.source || 'eigen';
+  $('#e_source').value = song.source === 'opwekking' ? (opwSoort(song) === 'akkoorden' ? 'opwekking-akkoorden' : 'opwekking') : 'eigen';
   const read = () => Object.assign(song, {
     textFromPdf: song.textFromPdf && $('#e_content').value.replace(/\s+$/, '') === (song.content || '').replace(/\s+$/, ''),
     title: $('#e_title').value.trim() || 'Zonder titel', artist: $('#e_artist').value.trim(), number: $('#e_number').value.trim(),
-    key: $('#e_key').value, tempo: $('#e_tempo').value.trim(), time: $('#e_time').value, source: $('#e_source').value, tags: $('#e_tags').value.trim(),
+    key: $('#e_key').value, tempo: $('#e_tempo').value.trim(), time: $('#e_time').value, source: $('#e_source').value === 'eigen' ? 'eigen' : 'opwekking', tags: $('#e_tags').value.trim(),
+    ...($('#e_source').value === 'eigen' ? {} : { opwSoort: $('#e_source').value === 'opwekking-akkoorden' ? 'akkoorden' : 'bladmuziek' }),
     content: $('#e_content').value.replace(/\s+$/, ''), notes: $('#e_notes').value,
   });
-  $('#e_number').oninput = e => { if (e.target.value.trim()) $('#e_source').value = 'opwekking'; };
+  $('#e_number').oninput = e => { if (e.target.value.trim() && $('#e_source').value === 'eigen') $('#e_source').value = 'opwekking'; };
   $('#helpBtn').onclick = () => { $('#helpBox').hidden = !$('#helpBox').hidden; };
   $('#prevBtn').onclick = () => { const b = $('#prevBox'); b.hidden = !b.hidden; $('#prevSheet').innerHTML = renderSong($('#e_content').value); };
   $('#e_content').oninput = debounce(() => { if (!$('#prevBox').hidden) $('#prevSheet').innerHTML = renderSong($('#e_content').value); }, 250);
