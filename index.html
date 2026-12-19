@@ -688,18 +688,21 @@ async function renderAttachment(el, fileId, cleanupList) {
     const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(f.data.slice(0)) }).promise;
     el.innerHTML = '';
     const w = Math.min(el.clientWidth || 800, 1000);
-    for (let p = 1; p <= pdf.numPages; p++) {
-      if (!el.isConnected) return;
-      const page = await pdf.getPage(p); const v1 = page.getViewport({ scale: 1 });
-      const vp = page.getViewport({ scale: (w / v1.width) * Math.min(window.devicePixelRatio || 1, 3) });
-      const c = document.createElement('canvas'); c.className = 'pdfpage'; c.width = vp.width; c.height = vp.height; el.appendChild(c);
-      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-    }
+    try {
+      for (let p = 1; p <= pdf.numPages; p++) {
+        if (!el.isConnected) return;
+        const page = await pdf.getPage(p); const v1 = page.getViewport({ scale: 1 });
+        const vp = page.getViewport({ scale: (w / v1.width) * Math.min(window.devicePixelRatio || 1, 3) });
+        const c = document.createElement('canvas'); c.className = 'pdfpage'; c.width = vp.width; c.height = vp.height; el.appendChild(c);
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      }
+    } finally { pdf.destroy(); } // geheugen vrijgeven: de pagina's staan al op het scherm
   } catch (e) { el.innerHTML = `<div class="pad err">Bestand kon niet geladen worden (${esc(e.message)}).</div>`; }
 }
 async function pdfToText(buf) {
   await loadPdfJs();
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise; const pages = [];
+  try { // bij veel PDF's achter elkaar moet elk document weer worden vrijgegeven, anders loopt het geheugen vol
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p); const tc = await page.getTextContent();
     const items = tc.items.filter(i => i.str && i.str.trim()); if (!items.length) continue;
@@ -719,7 +722,7 @@ async function pdfToText(buf) {
       r.items.sort((a, b) => a.transform[4] - b.transform[4]);
       let s = '', lastEnd = null;
       for (const it of r.items) {
-        const x = it.transform[4]; const col = Math.max(0, Math.round((x - minX) / cw));
+        const x = it.transform[4]; const col = Math.min(200, Math.max(0, Math.round((x - minX) / cw)));
         if (s.length < col) s += ' '.repeat(col - s.length);
         else if (lastEnd !== null && x - lastEnd > cw * 0.25 && !s.endsWith(' ') && !it.str.startsWith(' ')) s += ' ';
         s += it.str; lastEnd = x + it.width;
@@ -728,6 +731,7 @@ async function pdfToText(buf) {
     });
     pages.push(lines.join('\n'));
   }
+  } finally { pdf.destroy(); }
   return pages.join('\n\n');
 }
 /* ---------- Zip-bestanden: Word, een OnSong-backup of een ingepakte map ----------
@@ -1001,6 +1005,7 @@ async function importDialog(list) {
   for (const f of zips) {
     try {
       const z = await zipOpen(f);
+      if (z.list.some(e => e.name === 'liedboek.json')) { closeModal(); return restoreZip(z); } // een Liedboek-backup
       if (z.list.some(e => /(^|\/)OnSong\.sqlite3$/.test(e.name))) onsong.push({ name: f.name, z });
       else items.push(...zipItems(z));
     } catch (e) { console.warn(e); bad.push(f.name); }
@@ -1018,7 +1023,7 @@ async function importDialog(list) {
     ${skip ? `<p class="muted" style="margin-top:0;font-size:13px">${skip} ${skip === 1 ? 'bestand is' : 'bestanden zijn'} geen bladmuziek en ${skip === 1 ? 'wordt' : 'worden'} overgeslagen.</p>` : ''}
     ${onsong.length ? `<p class="muted" style="font-size:13px">Uit OnSong komen je liederen (PDF's en akkoorden) en je sets als playlists.</p>` : ''}
     ${plainNum ? `<label class="pick"><input type="checkbox" id="oOpw" checked><span>Een los nummer aan het begin van de bestandsnaam is een <b>Opwekking-nummer</b></span></label>` : ''}
-    ${kinds.pdf ? `<label class="pick"><input type="checkbox" id="oTxt" ${kinds.pdf <= 20 ? 'checked' : ''}><span>Akkoorden ook als tekst uit de PDF's halen, zodat je kunt transponeren${kinds.pdf > 20 ? ' (duurt bij veel bestanden een stuk langer)' : ''}</span></label>` : ''}
+    ${kinds.pdf || onsong.length ? `<label class="pick"><input type="checkbox" id="oTxt" ${(kinds.pdf || 0) <= 20 && !onsong.length ? 'checked' : ''}><span>Akkoorden ook als tekst uit de PDF's halen, zodat je kunt transponeren${kinds.pdf > 20 || onsong.length ? ' (duurt bij veel bestanden een stuk langer)' : ''}</span></label>` : ''}
     <p class="muted" style="font-size:13px">Bestanden die er al in staan worden overgeslagen.${use.length + onsong.length > 50 ? ' Bij veel bestanden kan dit even duren: laat Liedboek open en het scherm aan.' : ''}</p>
     <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="oGo">Toevoegen</button></div>`);
   $('#oGo', m).onclick = () => importFiles({ onsong, items: use, skipped: skipNames, opw: $('#oOpw', m) ? $('#oOpw', m).checked : true, extract: !!$('#oTxt', m)?.checked });
@@ -1050,16 +1055,13 @@ function goThen(h, fn) {
   else { window.addEventListener('hashchange', () => setTimeout(fn, 0), { once: true }); location.hash = h; }
 }
 async function importFiles({ onsong = [], items = [], skipped = [], opw = true, extract = false }) {
-  modal(`<h2>Bezig met toevoegen…</h2><p id="prog" class="muted" style="margin-top:0;word-break:break-word"></p>
-    <div class="progbar"><i id="progBar"></i></div>
-    <p class="muted" style="font-size:13px">Laat Liedboek open en het scherm aan tot dit klaar is.</p>`);
-  const setProg = (t, frac) => { const p = $('#prog'); if (p) p.textContent = t; const b = $('#progBar'); if (b && frac !== undefined) b.style.width = Math.round(frac * 100) + '%'; };
+  const setProg = progModal('Bezig met toevoegen…');
   await keepAwake();
   const R = { made: [], linked: 0, dup: 0, lists: [], skipped: [...skipped] };
   try {
     const hashes = await hashIndex(setProg);
     for (const o of onsong) {
-      try { await importOnSong(o.z, hashes, R, setProg, opw); } catch (e) { console.warn(e); R.skipped.push(o.name + ' (' + e.message + ')'); }
+      try { await importOnSong(o.z, hashes, R, setProg, opw, extract); } catch (e) { console.warn(e); R.skipped.push(o.name + ' (' + e.message + ')'); }
     }
     for (let i = 0; i < items.length; i++) {
       const it = items[i]; setProg(`${i + 1} van ${items.length}: ${it.name}`, i / items.length);
@@ -1085,7 +1087,11 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
 // Eén los bestand (of een bestand uit een zip) toevoegen
 async function importOne(it, hashes, R, opw, extract) {
   const kind = it.kind, f = await it.load(), buf = await f.arrayBuffer(), hash = await sha256(buf);
-  if (hash && hashes.has(hash)) { R.dup++; return; }
+  if (hash && hashes.has(hash)) { // staat er al in: wel het label van de map (bijv. "kerst") erbij zetten
+    const ex = hashes.get(hash), has = String(ex.tags || '').toLowerCase().split(/\s*,\s*/);
+    if (it.tag && !has.includes(it.tag)) { ex.tags = [ex.tags, it.tag].filter(Boolean).join(', '); await saveSong(ex); }
+    R.dup++; return;
+  }
   const meta = parseSongName(it.name, opw), tags = [meta.tag, it.tag].filter(Boolean).join(', ');
   const text = kind === 'text' ? new TextDecoder().decode(buf) : kind === 'docx' ? await docxTextOrNull(buf) : null;
   if (text !== null) {
@@ -1131,7 +1137,7 @@ function dateFromTitle(t) {
   if (m && +m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   return '';
 }
-async function importOnSong(z, hashes, R, setProg, opw) {
+async function importOnSong(z, hashes, R, setProg, opw, extract) {
   setProg('OnSong-backup lezen…', 0);
   const sq = sqliteOpen(await zipRead(z, z.list.find(e => /(^|\/)OnSong\.sqlite3$/.test(e.name))));
   const songs = sq.rows('Song').filter(s => !s.deleted && !/^(welcome_|template_)/.test(String(s.ID)));
@@ -1164,6 +1170,9 @@ async function importOnSong(z, hashes, R, setProg, opw) {
         await DB.put('files', { id, name, type, data: buf });
         song.pdfId = id; song.fileType = type;
         if (hash) { song.srcHashes = [hash]; hashes.set(hash, song); }
+        if (extract && type === 'application/pdf' && !song.content.trim()) {
+          try { const txt = await pdfToText(buf); if (looksLikeChords(txt)) { song.content = txt; song.textFromPdf = true; song.key ||= keyFromChord(firstChord(txt)); } } catch (e) { console.warn(e); }
+        }
       }
       if (!song.pdfId && !song.content.trim()) { R.skipped.push(title + ' (leeg)'); continue; }
       await saveSong(song); idMap[s.ID] = song.id; R.made.push(song);
@@ -1233,7 +1242,7 @@ function modal(html) {
   closeModal();
   const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'modalBg';
   bg.innerHTML = `<div class="modal">${html}</div>`;
-  bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-close]')) closeModal(); });
+  bg.addEventListener('click', e => { if ((e.target === bg && !bg.dataset.lock) || e.target.closest('[data-close]')) closeModal(); });
   document.body.appendChild(bg); return bg;
 }
 function closeModal() { $('#modalBg')?.remove(); }
@@ -1703,23 +1712,136 @@ VIEWS.chords = async (start = 'G') => {
 /* ---------- Meer: import, backup, instellingen ---------- */
 function bufToB64(buf) { const b = new Uint8Array(buf); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
 function b64ToBuf(b64) { const s = atob(b64); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b.buffer; }
+/* Een backup is een zip-bestand: liedboek.json (liederen, playlists, notities) plus elk bestand los.
+   Zo past ook een bibliotheek van honderden MB's, en lezen we bij terugzetten steeds maar één bestand tegelijk. */
+let CRC_T = null;
+function crc32(u8) {
+  if (!CRC_T) { CRC_T = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; } }
+  let c = -1; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 255] ^ (c >>> 8);
+  return ~c >>> 0;
+}
+function zipWriter() {
+  const enc = new TextEncoder(), parts = [], cd = [], d = new Date();
+  const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  let off = 0;
+  return {
+    add(name, data) { // niet inpakken: PDF's en foto's zijn al klein
+      const u = data instanceof Uint8Array ? data : new Uint8Array(data), nb = enc.encode(name), crc = crc32(u);
+      if (off + 30 + nb.length + u.length > 0xFFFFFFFF) throw new Error('de backup wordt groter dan 4 GB');
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(10, time, true); h.setUint16(12, date, true);
+      h.setUint32(14, crc, true); h.setUint32(18, u.length, true); h.setUint32(22, u.length, true); h.setUint16(26, nb.length, true);
+      parts.push(new Blob([h, nb, u])); // meteen een Blob, zodat het geheugen niet volloopt
+      cd.push({ nb, crc, size: u.length, off }); off += 30 + nb.length + u.length;
+    },
+    finish() {
+      const out = []; let size = 0;
+      for (const e of cd) {
+        const h = new DataView(new ArrayBuffer(46));
+        h.setUint32(0, 0x02014b50, true); h.setUint16(4, 20, true); h.setUint16(6, 20, true); h.setUint16(8, 0x0800, true); h.setUint16(12, time, true); h.setUint16(14, date, true);
+        h.setUint32(16, e.crc, true); h.setUint32(20, e.size, true); h.setUint32(24, e.size, true); h.setUint16(28, e.nb.length, true); h.setUint32(42, e.off, true);
+        out.push(h, e.nb); size += 46 + e.nb.length;
+      }
+      const end = new DataView(new ArrayBuffer(22));
+      end.setUint32(0, 0x06054b50, true); end.setUint16(8, cd.length, true); end.setUint16(10, cd.length, true); end.setUint32(12, size, true); end.setUint32(16, off, true);
+      return new Blob([...parts, new Blob(out), end], { type: 'application/zip' });
+    }
+  };
+}
+function progModal(title) {
+  const m = modal(`<h2>${esc(title)}</h2><p id="prog" class="muted" style="margin-top:0;word-break:break-word"></p>
+    <div class="progbar"><i id="progBar"></i></div>
+    <p class="muted" style="font-size:13px">Laat Liedboek open en het scherm aan tot dit klaar is.</p>`);
+  m.dataset.lock = '1'; // niet per ongeluk wegtikken
+  return (t, frac) => { const p = $('#prog'); if (p) p.textContent = t; const b = $('#progBar'); if (b && frac !== undefined) b.style.width = Math.round(frac * 100) + '%'; };
+}
+async function buildBackup(setProg = () => { }) {
+  const used = [...new Set(S.songs.map(s => s.pdfId).filter(Boolean))], zw = zipWriter(), files = [];
+  for (let i = 0; i < used.length; i++) {
+    setProg(`Bestanden inpakken… ${i + 1} van ${used.length}`, i / used.length);
+    const f = await DB.get('files', used[i]); if (!f?.data) continue;
+    const path = 'files/' + f.id; zw.add(path, f.data); files.push({ id: f.id, name: f.name, type: f.type, path });
+  }
+  const meta = { app: 'liedboek', version: 3, exported: new Date().toISOString(), songs: S.songs, playlists: S.playlists, notes: S.notes, files };
+  zw.add('liedboek.json', new TextEncoder().encode(JSON.stringify(meta)));
+  return zw.finish();
+}
 async function exportBackup() {
-  toast('Backup maken…');
-  const files = await DB.all('files');
-  const data = { app: 'liedboek', version: 2, exported: new Date().toISOString(), songs: S.songs, playlists: S.playlists, notes: S.notes, settings: S.settings, files: files.map(f => ({ id: f.id, name: f.name, type: f.type, data: bufToB64(f.data) })) };
-  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `liedboek-backup-${isoDate(new Date())}.json`; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const setProg = progModal('Backup maken…'); let blob;
+  await keepAwake();
+  try { blob = await buildBackup(setProg); }
+  catch (e) { console.warn(e); closeModal(); return toast('Backup lukte niet: ' + e.message, 4000); }
+  finally { wakeLock?.release?.(); wakeLock = null; }
+  closeModal();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `liedboek-backup-${isoDate(new Date())}.zip`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 600000);
+  toast(`Backup gemaakt (${Math.max(1, Math.round(blob.size / 1048576))} MB) – hij staat in je Downloads ✔`, 4000);
 }
 async function importBackupFile(f) {
+  if (fileKind(f) === 'zip') {
+    let z; try { z = await zipOpen(f); } catch { return toast('Dit is geen geldig backupbestand'); }
+    return z.list.some(e => e.name === 'liedboek.json') ? restoreZip(z) : importDialog([f]);
+  }
   let d; try { d = JSON.parse(await f.text()); } catch { return toast('Dit is geen geldig backupbestand'); }
   if (d.app !== 'liedboek') return toast('Dit is geen Liedboek-backup');
-  if (!await confirmBox('Backup terugzetten?', `${d.songs?.length || 0} liederen, ${d.playlists?.length || 0} playlists en ${d.notes?.length || 0} notities worden toegevoegd. Bestaande items met hetzelfde ID worden overschreven.`, 'Terugzetten')) return;
-  for (const x of d.files || []) await DB.put('files', { id: x.id, name: x.name, type: x.type, data: b64ToBuf(x.data) });
-  for (const x of d.songs || []) await DB.put('songs', x);
-  for (const x of d.playlists || []) await DB.put('playlists', x);
-  for (const x of d.notes || []) await DB.put('notes', x);
-  await loadAll(); toast('Backup teruggezet ✔'); route();
+  return restoreData(d, async x => b64ToBuf(x.data));
+}
+async function restoreZip(z) {
+  let d; try { d = JSON.parse(new TextDecoder().decode(await zipRead(z, z.list.find(e => e.name === 'liedboek.json')))); } catch { return toast('Dit is geen geldig backupbestand'); }
+  if (d.app !== 'liedboek') return toast('Dit is geen Liedboek-backup');
+  const byName = new Map(z.list.map(e => [e.name, e]));
+  return restoreData(d, async x => { const e = byName.get(x.path); if (!e) throw new Error('bestand ontbreekt in de backup'); return zipRead(z, e); });
+}
+// Terugzetten voegt toe: wat er al staat blijft staan, dubbele liederen worden overgeslagen
+async function restoreData(d, readFile) {
+  const songs = d.songs || [], lists = d.playlists || [], notes = d.notes || [];
+  const n = (x, een, meer) => `${x} ${x === 1 ? een : meer}`;
+  if (!await confirmBox('Backup terugzetten?', `${n(songs.length, 'lied', 'liederen')}, ${n(lists.length, 'playlist', 'playlists')} en ${n(notes.length, 'notitie', 'notities')}. Wat er al in staat blijft gewoon staan. Liederen die er al in zitten worden overgeslagen.`, 'Terugzetten')) return;
+  const setProg = progModal('Backup terugzetten…');
+  await keepAwake();
+  const fileOf = new Map((d.files || []).map(x => [x.id, x])), idMap = {}, R = { songs: 0, dup: 0, lists: 0, notes: 0, fail: [] };
+  const newer = (a, b) => (a.updated || a.created || 0) > (b.updated || b.created || 0);
+  const put = async (store, arr, x) => { await DB.put(store, x); const i = arr.findIndex(y => y.id === x.id); i < 0 ? arr.push(x) : (arr[i] = x); };
+  try {
+    const hashes = await hashIndex(setProg);
+    for (let i = 0; i < songs.length; i++) {
+      const s = songs[i]; setProg(`${i + 1} van ${songs.length}: ${s.title || ''}`, i / songs.length);
+      try {
+        const same = songById(s.id);
+        if (same) { idMap[s.id] = s.id; if (!newer(s, same)) { R.dup++; continue; } }
+        else {
+          const ex = (s.onsongId && S.songs.find(x => x.onsongId === s.onsongId)) || (s.srcHashes || []).map(h => hashes.get(h)).find(Boolean);
+          if (ex) { idMap[s.id] = ex.id; R.dup++; continue; }
+        }
+        if (s.pdfId) {
+          const x = fileOf.get(s.pdfId);
+          if (x) await DB.put('files', { id: x.id, name: x.name, type: x.type, data: await readFile(x) });
+          else if (!await DB.tx('files', 'readonly', st => st.getKey(s.pdfId))) { s.pdfId = null; s.fileType = ''; }
+        }
+        await put('songs', S.songs, s); idMap[s.id] = s.id; R.songs++;
+        for (const h of s.srcHashes || []) hashes.set(h, s);
+      } catch (e) { console.warn(e); R.fail.push((s.title || 'Lied') + ' (' + e.message + ')'); }
+    }
+    for (const p of lists) {
+      const same = S.playlists.find(x => x.id === p.id);
+      if (same ? !newer(p, same) : S.playlists.some(x => (p.onsongId && x.onsongId === p.onsongId) || (p.onsongKey && x.onsongKey === p.onsongKey))) continue;
+      p.items = (p.items || []).map(it => it.type === 'note' || !it.songId ? it : idMap[it.songId] ? { ...it, songId: idMap[it.songId] } : null).filter(Boolean);
+      await put('playlists', S.playlists, p); R.lists++;
+    }
+    for (const x of notes) { const same = S.notes.find(y => y.id === x.id); if (same && !newer(x, same)) continue; await put('notes', S.notes, x); R.notes++; }
+  } finally { wakeLock?.release?.(); wakeLock = null; }
+  await loadAll(); closeModal();
+  const parts = [];
+  if (R.songs) parts.push(`<b>${n(R.songs, 'lied', 'liederen')}</b> teruggezet`);
+  if (R.lists) parts.push(n(R.lists, 'playlist', 'playlists'));
+  if (R.notes) parts.push(n(R.notes, 'notitie', 'notities'));
+  if (R.dup) parts.push(`${R.dup} stond${R.dup === 1 ? '' : 'en'} er al in en ${R.dup === 1 ? 'is' : 'zijn'} overgeslagen`);
+  if (R.fail.length) parts.push(`${R.fail.length} lukte${R.fail.length === 1 ? '' : 'n'} niet`);
+  ui.sort = 'titel'; ui.filter = 'alle'; ui.q = '';
+  goThen('#/songs', () => modal(`<h2>${R.songs || R.lists || R.notes ? 'Klaar ✔' : 'Niets nieuws teruggezet'}</h2>
+    <p style="margin-top:0">${parts.join('<br>') || 'Alles uit deze backup stond er al in.'}</p>
+    ${R.fail.length ? `<details><summary class="muted" style="cursor:pointer">Wat lukte niet?</summary><p class="muted" style="font-size:13px;word-break:break-word">${R.fail.map(esc).join('<br>')}</p></details>` : ''}
+    <div class="actions"><button class="btn" data-close>OK</button></div>`));
 }
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
@@ -1755,7 +1877,7 @@ VIEWS.more = async () => {
       <label class="f">Vinger tijdens schrijven met de stylus</label><select id="sFinger"><option value="auto">Automatisch (zodra je een pen gebruikt, scrollt je vinger)</option><option value="scroll">Vinger scrollt, alleen de pen schrijft</option><option value="draw">Vinger schrijft ook</option></select>
       <label class="f">Lettergrootte liederen: <b id="fv">${st.font}px</b></label><input type="range" id="sFont" min="12" max="48" step="1" value="${st.font}" style="width:100%"></div>
     <div class="card"><h3>💾 Backup</h3>
-      <p class="muted" style="margin-top:0">Alles staat alleen op dit apparaat. Maak regelmatig een backup (bijv. naar Google Drive), ook om alles naar een ander apparaat te zetten.</p>
+      <p class="muted" style="margin-top:0">Alles staat alleen op dit apparaat. Maak regelmatig een backup (bijv. naar Google Drive), ook om alles naar een ander apparaat te zetten. Terugzetten voegt alleen toe: wat er al in staat blijft staan.</p>
       <div class="row-actions"><button class="btn" id="bExp">Backup downloaden</button><button class="btn sec" id="bImp">Backup terugzetten</button></div>
       <p class="muted" id="stats" style="font-size:13px;margin-bottom:0"></p></div>
     <div class="card"><h3>💡 Tips</h3><ul style="margin:0;padding-left:20px">
