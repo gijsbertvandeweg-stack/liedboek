@@ -33,6 +33,9 @@ svg.ico{display:inline-block;vertical-align:-5px;flex:none}
 .btn{border:0;background:var(--accent);color:#fff;padding:10px 16px;border-radius:12px;font-weight:600;display:inline-block}
 .btn.sec{background:var(--accent-soft);color:var(--accent)}
 .btn.danger{background:transparent;color:var(--danger);border:1px solid var(--danger)}
+.btn.wa{background:#1fa855;color:#fff}
+a.btn{text-decoration:none}
+.btn:disabled{opacity:.55}
 .btn.block{display:block;width:100%;margin:8px 0;text-align:left}
 .wrap{max-width:900px;margin:0 auto;padding:12px 14px}
 .toolbar{padding:10px 14px;display:flex;flex-direction:column;gap:8px;max-width:900px;margin:0 auto}
@@ -1692,12 +1695,75 @@ VIEWS.playlists = () => {
   app.innerHTML = `<header class="top"><h1>Playlists</h1></header><div class="list" style="padding-top:12px">${playlistsHtml()}</div><button class="fab" id="fab">＋</button>`;
   $('#fab').onclick = newPlaylistDialog;
 };
+/* ---------- Playlist delen: WhatsApp, e-mail, kopiëren, of met bladmuziek ---------- */
+function playlistText(pl) {
+  let n = 0;
+  const lines = pl.items.map(it => {
+    if (it.type === 'note') return `   (${(it.text || '').split('\n')[0]})`;
+    const s = songById(it.songId), k = s ? songKey(s) : '';
+    return `${++n}. ${s?.number ? 'Opw ' + s.number + ' – ' : ''}${s?.title || '?'}${k ? ' (' + keyAfter(k, it.transpose || 0) + ')' : ''}`;
+  });
+  return `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}\n\n${lines.join('\n')}${pl.notes ? '\n\n' + pl.notes : ''}`.trim();
+}
+function sharePlaylist(pl) {
+  const subject = `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}`;
+  const songs = pl.items.filter(it => it.type !== 'note').map(it => songById(it.songId)).filter(Boolean);
+  const withFile = songs.filter(s => s.pdfId && attachKind(s) !== 'word');
+  const m = modal(`<h2>Playlist delen</h2>
+    <p class="muted" style="margin-top:0">Dit wordt verstuurd. Je kunt de tekst hier nog aanpassen.</p>
+    <textarea id="shTxt" style="min-height:28vh">${esc(playlistText(pl))}</textarea>
+    <div class="row-actions">
+      <a class="btn wa" id="shWa" target="_blank" rel="noopener">💬 WhatsApp</a>
+      <a class="btn" id="shMail">✉️ E-mail</a>
+      <button class="btn sec" id="shCopy">📋 Kopiëren</button>
+      ${navigator.share ? '<button class="btn sec" id="shOther">Andere app…</button>' : ''}
+    </div>
+    ${withFile.length ? `<div class="card" style="margin:14px 0 0"><b>📎 Bladmuziek meesturen</b>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">Stuur de ${withFile.length === 1 ? 'PDF van het lied' : `PDF's en foto's van ${withFile.length} liederen`} mee. Kies daarna WhatsApp, Gmail of een andere app.</p>
+      <div class="row-actions"><button class="btn sec" id="shFiles" disabled>Bestanden klaarzetten…</button></div></div>` : ''}
+    <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
+  const txt = () => $('#shTxt', m).value;
+  const links = () => {
+    $('#shWa', m).href = 'https://wa.me/?text=' + encodeURIComponent(txt());
+    $('#shMail', m).href = 'mailto:?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(txt());
+  };
+  links(); $('#shTxt', m).oninput = links;
+  $('#shCopy', m).onclick = async () => {
+    try { await navigator.clipboard.writeText(txt()); toast('Gekopieerd – plak het waar je wilt'); }
+    catch { $('#shTxt', m).select(); toast('Selecteer de tekst en kies Kopiëren'); }
+  };
+  if ($('#shOther', m)) $('#shOther', m).onclick = async () => { try { await navigator.share({ title: subject, text: txt() }); } catch (e) { if (e?.name !== 'AbortError') toast('Delen lukte niet'); } };
+  if (!withFile.length) return;
+  // De bestanden alvast klaarzetten, zodat delen meteen kan na de tik
+  let files = [];
+  const clean = t => t.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  (async () => {
+    let n = 0;
+    for (const s of songs) {
+      n++; if (!withFile.includes(s)) continue;
+      try {
+        const rec = await DB.get('files', s.pdfId); if (!rec) continue;
+        const type = rec.type || s.fileType || 'application/pdf';
+        const ext = type.startsWith('image/') ? (type.split('/')[1] || 'jpg').replace('jpeg', 'jpg') : 'pdf';
+        files.push(new File([rec.data], `${String(n).padStart(2, '0')} ${clean((s.number ? 'Opw ' + s.number + ' - ' : '') + s.title)}.${ext}`, { type }));
+      } catch (e) { console.warn(e); }
+    }
+    const b = $('#shFiles', m); if (!b) return;
+    const can = files.length && navigator.canShare?.({ files });
+    b.disabled = !can;
+    b.textContent = can ? `📎 Met bladmuziek delen (${files.length})` : 'Bestanden delen kan niet op dit apparaat';
+  })();
+  $('#shFiles', m).onclick = async () => {
+    try { await navigator.share({ files, title: subject, text: txt() }); }
+    catch (e) { if (e?.name !== 'AbortError') { console.warn(e); toast('Delen lukte niet: ' + (e?.message || e), 4000); } }
+  };
+}
 VIEWS.playlist = id => {
   const pl = S.playlists.find(p => p.id === id); if (!pl) return go('#/playlists');
   let removed = false; // na verwijderen niet meer opslaan, anders komt de playlist terug
   const save = debounce(() => { if (!removed) savePlaylist(pl); }, 400);
   app.innerHTML = `<header class="top"><a class="icon plain" href="#/playlists">←</a><h1>${esc(pl.name)}<small>${esc(niceDate(pl.date))}</small></h1>
-    <button class="icon" id="share" title="Delen / kopiëren">⤴︎</button><button class="btn" id="start" ${pl.items.length ? '' : 'disabled'}>▶ Start</button></header>
+    <button class="btn sec" id="share" title="Delen via WhatsApp of e-mail">📤 Delen</button><button class="btn" id="start" ${pl.items.length ? '' : 'disabled'}>▶ Start</button></header>
   <div class="wrap">
     <div class="grid2"><div><label class="f">Naam</label><input type="text" id="pn" value="${esc(pl.name)}"></div><div><label class="f">Datum</label><input type="date" id="pd" value="${esc(pl.date)}"></div></div>
     <div style="margin:14px 0 8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec" id="addS">＋ Liederen</button><button class="btn sec" id="addN">＋ Notitie</button></div>
@@ -1737,12 +1803,7 @@ VIEWS.playlist = id => {
   $('#addS').onclick = () => songPicker(async ids => { ids.forEach(sid => pl.items.push({ type: 'song', songId: sid, transpose: 0 })); await savePlaylist(pl); draw(); });
   $('#addN').onclick = () => noteItemDialog(-1);
   $('#start').onclick = () => go(`#/play/${pl.id}/0`);
-  $('#share').onclick = async () => {
-    const lines = pl.items.map((it, i) => { if (it.type === 'note') return `   (${(it.text || '').split('\n')[0]})`; const s = songById(it.songId); const k = s ? songKey(s) : ''; return `${i + 1}. ${s?.number ? 'Opw ' + s.number + ' – ' : ''}${s?.title || '?'}${k ? ' (' + keyAfter(k, it.transpose || 0) + ')' : ''}`; });
-    const text = `${pl.name} – ${niceDate(pl.date)}\n\n${lines.join('\n')}${pl.notes ? '\n\n' + pl.notes : ''}`;
-    if (navigator.share) { try { await navigator.share({ text }); return; } catch { } }
-    try { await navigator.clipboard.writeText(text); toast('Lijst gekopieerd – plak hem in WhatsApp of mail'); } catch { modal(`<h2>Lijst</h2><textarea style="min-height:40vh">${esc(text)}</textarea><div class="actions"><button class="btn" data-close>Sluiten</button></div>`); }
-  };
+  $('#share').onclick = () => sharePlaylist(pl);
   $('#dup').onclick = async () => { const c = { ...structuredClone(pl), id: uid(), name: pl.name + ' (kopie)', date: nextSunday(), created: Date.now() }; await savePlaylist(c); go('#/playlist/' + c.id); };
   $('#del').onclick = async () => {
     if (!await confirmBox('Playlist verwijderen?', `“${pl.name}” wordt verwijderd. De liederen zelf blijven bewaard.`, 'Verwijderen')) return;
