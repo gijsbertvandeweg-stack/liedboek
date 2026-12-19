@@ -71,6 +71,7 @@ body.full nav.tabs{display:none}
 .modal .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 .pick{display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid var(--line)}
 .pick input{width:22px;height:22px;flex:none}
+.progbar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:6px 0}.progbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:12px;z-index:99;font-size:14px;max-width:90vw}
 /* viewer */
 .vbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:4}
@@ -673,6 +674,12 @@ async function renderAttachment(el, fileId, cleanupList) {
   el.innerHTML = '<div class="pad muted">Laden…</div>';
   try {
     const f = await DB.get('files', fileId); if (!f) throw new Error('bestand niet gevonden');
+    if ((f.type || '').includes('wordprocessingml') || /\.docx$/i.test(f.name || '')) {
+      const imgs = await docxImages(f.data); if (!imgs.length) throw new Error('er staan geen afbeeldingen in dit Word-bestand');
+      el.innerHTML = '';
+      for (const b of imgs) { const url = URL.createObjectURL(b); cleanupList?.push(() => URL.revokeObjectURL(url)); const im = document.createElement('img'); im.className = 'pdfpage'; im.alt = ''; im.src = url; el.appendChild(im); }
+      return;
+    }
     if ((f.type || '').startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(f.name || '')) {
       const url = URL.createObjectURL(new Blob([f.data], { type: f.type || 'image/jpeg' })); cleanupList?.push(() => URL.revokeObjectURL(url));
       el.innerHTML = `<img class="pdfpage" src="${url}" alt="">`; return;
@@ -723,29 +730,121 @@ async function pdfToText(buf) {
   }
   return pages.join('\n\n');
 }
-// Word (.docx) is een zip-bestand; we halen er alleen de tekst uit
-async function unzipFile(buf, wanted) {
-  const dv = new DataView(buf); let e = -1;
-  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
-  if (e < 0) throw new Error('geen geldig Word-bestand');
-  let p = dv.getUint32(e + 16, true); const n = dv.getUint16(e + 10, true); const dec = new TextDecoder();
-  for (let k = 0; k < n; k++) {
-    if (dv.getUint32(p, true) !== 0x02014b50) break;
-    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
-    const name = dec.decode(new Uint8Array(buf, p + 46, nl));
-    if (name === wanted) {
-      const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
-      const data = new Uint8Array(buf, start, csize);
-      if (method === 0) return dec.decode(data);
-      if (!('DecompressionStream' in window)) throw new Error('Word-bestanden worden in deze browser niet ondersteund');
-      return dec.decode(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+/* ---------- Zip-bestanden: Word, een OnSong-backup of een ingepakte map ----------
+   We lezen alleen de stukken die nodig zijn, zodat ook hele grote bestanden passen. */
+async function zipOpen(blob) {
+  const size = blob.size, tl = Math.min(size, 65557);
+  const tail = new DataView(await blob.slice(size - tl).arrayBuffer());
+  let e = -1;
+  for (let i = tl - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('geen geldig zip-bestand');
+  let n = tail.getUint16(e + 10, true), cdSize = tail.getUint32(e + 12, true), cdOff = tail.getUint32(e + 16, true);
+  if (e >= 20 && tail.getUint32(e - 20, true) === 0x07064b50) { // zip64 (heel grote archieven)
+    const at = Number(tail.getBigUint64(e - 12, true));
+    const z = new DataView(await blob.slice(at, at + 56).arrayBuffer());
+    if (z.getUint32(0, true) === 0x06064b50) { n = Number(z.getBigUint64(32, true)); cdSize = Number(z.getBigUint64(40, true)); cdOff = Number(z.getBigUint64(48, true)); }
+  }
+  const cd = new DataView(await blob.slice(cdOff, cdOff + cdSize).arrayBuffer()), dec = new TextDecoder(), list = [];
+  let p = 0;
+  for (let k = 0; k < n && p + 46 <= cd.byteLength; k++) {
+    if (cd.getUint32(p, true) !== 0x02014b50) break;
+    const flags = cd.getUint16(p + 8, true), method = cd.getUint16(p + 10, true), nl = cd.getUint16(p + 28, true), el = cd.getUint16(p + 30, true), cl = cd.getUint16(p + 32, true), attr = cd.getUint32(p + 38, true);
+    let csize = cd.getUint32(p + 20, true), usize = cd.getUint32(p + 24, true), off = cd.getUint32(p + 42, true);
+    const name = dec.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nl));
+    for (let x = p + 46 + nl, end = x + el; x + 4 <= end;) {
+      const id = cd.getUint16(x, true), len = cd.getUint16(x + 2, true);
+      if (id === 1) { let q = x + 4; const rd = () => { const v = Number(cd.getBigUint64(q, true)); q += 8; return v; }; if (usize === 0xffffffff) usize = rd(); if (csize === 0xffffffff) csize = rd(); if (off === 0xffffffff) off = rd(); }
+      x += 4 + len;
     }
+    const link = ((attr >>> 16) & 0o170000) === 0o120000;
+    list.push({ name, method, csize, usize, off, locked: !!(flags & 1), dir: name.endsWith('/') || link });
     p += 46 + nl + el + cl;
   }
-  throw new Error('geen tekst gevonden in het Word-bestand');
+  return { blob, list };
 }
+async function zipRead(z, ent) {
+  if (ent.locked) throw new Error('beveiligd met een wachtwoord');
+  const lh = new DataView(await z.blob.slice(ent.off, ent.off + 30).arrayBuffer());
+  if (lh.getUint32(0, true) !== 0x04034b50) throw new Error('beschadigd zip-bestand');
+  const start = ent.off + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+  const raw = z.blob.slice(start, start + ent.csize);
+  if (ent.method === 0) return raw.arrayBuffer();
+  if (ent.method !== 8) throw new Error('onbekende inpakmethode');
+  if (!('DecompressionStream' in window)) throw new Error('deze browser kan geen zip-bestanden uitpakken');
+  return new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+}
+
+/* ---------- SQLite-database (zit in een OnSong-backup), alleen lezen ---------- */
+function sqliteOpen(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  if (String.fromCharCode(...u8.subarray(0, 15)) !== 'SQLite format 3') throw new Error('geen geldige database');
+  let ps = dv.getUint16(16); if (ps === 1) ps = 65536;
+  const U = ps - u8[20], encN = dv.getUint32(56);
+  const dec = new TextDecoder(encN === 2 ? 'utf-16le' : encN === 3 ? 'utf-16be' : 'utf-8');
+  const vint = (a, p) => { let v = 0; for (let i = 0; i < 8; i++) { const b = a[p + i]; v = v * 128 + (b & 127); if (b < 128) return [v, p + i + 1]; } return [v * 256 + a[p + 8], p + 9]; };
+  const payload = (p, P) => {
+    const X = U - 35; if (P <= X) return u8.subarray(p, p + P);
+    const M = Math.floor((U - 12) * 32 / 255) - 23, K = M + ((P - M) % (U - 4)), local = K <= X ? K : M;
+    const out = new Uint8Array(P); out.set(u8.subarray(p, p + local));
+    let got = local, ov = dv.getUint32(p + local);
+    while (ov && got < P) { const o = (ov - 1) * ps, take = Math.min(U - 4, P - got); out.set(u8.subarray(o + 4, o + 4 + take), got); got += take; ov = dv.getUint32(o); }
+    return out;
+  };
+  const SZ = [0, 1, 2, 3, 4, 6, 8, 8, 0, 0];
+  const record = r => {
+    const v = new DataView(r.buffer, r.byteOffset, r.byteLength); let [hs, p] = vint(r, 0); const types = [];
+    while (p < hs) { const [t, q] = vint(r, p); types.push(t); p = q; }
+    let d = hs;
+    return types.map(t => {
+      if (t >= 12) { const len = (t - (t % 2 ? 13 : 12)) / 2, b = r.subarray(d, d + len); d += len; return t % 2 ? dec.decode(b) : b; }
+      let x = null;
+      switch (t) {
+        case 1: x = v.getInt8(d); break; case 2: x = v.getInt16(d); break; case 3: x = (v.getInt8(d) << 16) | v.getUint16(d + 1); break;
+        case 4: x = v.getInt32(d); break; case 5: x = v.getInt16(d) * 4294967296 + v.getUint32(d + 2); break;
+        case 6: x = v.getInt32(d) * 4294967296 + v.getUint32(d + 4); break; case 7: x = v.getFloat64(d); break; case 8: x = 0; break; case 9: x = 1; break;
+      }
+      d += SZ[t] || 0; return x;
+    });
+  };
+  const walk = (pg, cb, depth = 0) => {
+    if (depth > 40) throw new Error('database niet te lezen');
+    const base = (pg - 1) * ps, h = base + (pg === 1 ? 100 : 0), type = u8[h], n = dv.getUint16(h + 3);
+    if (type === 13) for (let i = 0; i < n; i++) { let [P, p] = vint(u8, base + dv.getUint16(h + 8 + 2 * i)); let rowid; [rowid, p] = vint(u8, p); cb(rowid, record(payload(p, P))); }
+    else if (type === 5) { for (let i = 0; i < n; i++) walk(dv.getUint32(base + dv.getUint16(h + 12 + 2 * i)), cb, depth + 1); walk(dv.getUint32(h + 8), cb, depth + 1); }
+    else throw new Error('database niet te lezen');
+  };
+  const colsOf = sql => {
+    const body = sql.slice(sql.indexOf('(') + 1, sql.lastIndexOf(')')), parts = []; let depth = 0, cur = '', q = '';
+    for (const ch of body) {
+      if (q) { cur += ch; if (ch === q) q = ''; continue; }
+      if (ch === '"' || ch === "'" || ch === '`') q = ch; else if (ch === '[') q = ']';
+      else if (ch === '(') depth++; else if (ch === ')') depth--;
+      else if (ch === ',' && !depth) { parts.push(cur); cur = ''; continue; }
+      cur += ch;
+    }
+    parts.push(cur);
+    return parts.map(s => s.trim()).filter(s => s && !/^(constraint|primary|unique|check|foreign)\b/i.test(s)).map(s => {
+      const m = s.match(/^(?:"((?:[^"]|"")+)"|\[([^\]]+)\]|`([^`]+)`|'([^']+)'|(\S+))/);
+      return { name: (m[1] || m[2] || m[3] || m[4] || m[5]).replace(/""/g, '"'), ipk: /^\S+\s+integer\s+primary\s+key/i.test(s) };
+    });
+  };
+  const tables = {};
+  walk(1, (rowid, [type, name, , root, sql]) => { if (type === 'table' && root > 0) tables[String(name).toLowerCase()] = { root, sql: String(sql || '') }; });
+  return {
+    rows(name) {
+      const t = tables[name.toLowerCase()]; if (!t || /without\s+rowid/i.test(t.sql)) return [];
+      const cols = colsOf(t.sql), out = [];
+      walk(t.root, (rowid, vals) => { const o = {}; cols.forEach((c, i) => { o[c.name] = c.ipk ? rowid : (vals[i] === undefined ? null : vals[i]); }); out.push(o); });
+      return out;
+    },
+  };
+}
+
+// Word (.docx) is ook een zip-bestand; we halen er alleen de tekst uit
 async function docxToText(buf) {
-  const xml = await unzipFile(buf, 'word/document.xml');
+  const z = await zipOpen(new Blob([buf])), ent = z.list.find(e => e.name === 'word/document.xml');
+  if (!ent) throw new Error('geen tekst gevonden in het Word-bestand');
+  const xml = new TextDecoder().decode(await zipRead(z, ent));
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'; const out = [];
   for (const para of doc.getElementsByTagNameNS(W, 'p')) {
@@ -755,14 +854,83 @@ async function docxToText(buf) {
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
-function parseFileName(name) {
-  const base = name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
-  const m = base.match(/^(?:opwekking\s*|opw\.?\s*)?0*(\d{1,4})\s*[-–.:)]?\s*(.*)$/i);
-  if (m) return { number: m[1], title: (m[2] || '').trim() || ('Opwekking ' + m[1]) };
-  return { number: '', title: base };
+/* ---------- Titel, nummer, capo en toonsoort uit een bestandsnaam of titel halen ----------
+   Bijv. "OPW0733LS - Tienduizend redenen.pdf", "Opw. 527 Licht in de nacht", "0057-JdH-Er-komen-stromen-van-zegen-in-F",
+   "Sela - Kerstnacht boven Bethlehem (CAPO3)", "9 juli 2023 ochtenddienst" (datum, geen nummer). */
+// Word-bestand waarin de bladmuziek als plaatje staat: de plaatjes in de volgorde van het document
+const WORD_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+async function docxImages(buf, countOnly = false) {
+  const z = await zipOpen(new Blob([buf])), get = n => z.list.find(e => e.name === n);
+  const media = z.list.filter(e => /^word\/media\/[^/]+\.(png|jpe?g|gif|webp|bmp)$/i.test(e.name));
+  if (countOnly) return media.length;
+  const order = [];
+  try {
+    const rels = new TextDecoder().decode(await zipRead(z, get('word/_rels/document.xml.rels')));
+    const doc = new TextDecoder().decode(await zipRead(z, get('word/document.xml')));
+    const map = {};
+    for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) { const id = m[0].match(/Id="([^"]+)"/)?.[1], tg = m[0].match(/Target="([^"]+)"/)?.[1]; if (id && tg) map[id] = 'word/' + tg.replace(/^\.?\//, ''); }
+    for (const m of doc.matchAll(/r:(?:embed|id)="([^"]+)"/g)) { const n = map[m[1]]; if (n && media.some(e => e.name === n) && !order.includes(n)) order.push(n); }
+  } catch { }
+  for (const e of media) if (!order.includes(e.name)) order.push(e.name);
+  const out = [];
+  for (const n of order) out.push(new Blob([await zipRead(z, get(n))], { type: guessType(n) || 'image/png' }));
+  return out;
+}
+// Tekst uit een Word-bestand, of null als het eigenlijk plaatjes zijn (dan bewaren we het bestand zelf)
+async function docxTextOrNull(buf) {
+  const text = await docxToText(buf).catch(() => '');
+  if (text.replace(/\s+/g, ' ').trim().length < 60 && await docxImages(buf, true).catch(() => 0)) return null;
+  return text;
+}
+function attachKind(s) { const t = s.fileType || ''; return t.startsWith('image/') ? 'image' : t.includes('wordprocessingml') ? 'word' : 'pdf'; }
+const ATTACH_LABEL = { image: 'Foto', word: 'Word', pdf: 'PDF' };
+const FILE_EXT = /\.(pdf|docx?|txt|text|cho|chordpro|chopro|crd|pro|onsong|png|jpe?g|webp|gif|heic)$/i;
+function parseSongName(raw, guessNumber = true) {
+  const out = { title: '', number: '', key: '', capo: 0, tag: '' };
+  const K = '([A-G][b#]?m?)';
+  let t = String(raw || '').replace(FILE_EXT, '').trim()
+    .replace(/\s*\(\d{1,2}\)$/, '').replace(/\s*-\s*(?:Mac|MacBook|iMac|PC|Laptop)\b.*$/i, '').replace(/\s+kopie$/i, '')
+    .replace(/^(\S*[-_]\S*)\s\d$/, '$1'); // "De-kerk-van 1" = kopie
+  // capo: "(CAPO3)", "capo1", "Cap 5", "Capo_4e_Fret"
+  t = t.replace(/(?:^|[\s_\-(])\(?cap(?:o)?\.?[\s_]*(\d{1,2})(?:e(?=[\s_\-)]|$))?(?:[\s_]*fret)?\)?/i, (_, n) => { out.capo = +n; return ' '; });
+  t = t.replace(/\s+/g, ' ').trim();
+  const squashed = !/\s/.test(t); // "Alle-Glorie-Score" of "Eer_zij_God": streepjes zijn spaties
+  // toonsoort achteraan: "in F", "(C)", "- C", "leadsheet A", "-G"
+  for (const re of [new RegExp('[\\s_-]+(?:in|In|toon|Toon|key|Key)[\\s_-]+' + K + '$'), new RegExp('\\s*\\(' + K + '\\)$'), new RegExp('\\s+[-–]\\s+' + K + '$'), new RegExp('\\s+((?:[Ll]ead ?sheet|[Cc]hords|[Aa]kkoorden))\\s+' + K + '$'), new RegExp('(?<=[a-z])[-_]' + K + '$')]) {
+    const m = t.match(re); if (!m) continue;
+    out.key = keyFromChord(m[m.length - 1]); t = (t.slice(0, m.index) + (m.length > 2 ? ' ' + m[1] : '')).trim(); break;
+  }
+  t = (squashed ? t.replace(/[-_]+/g, ' ') : t.replace(/_+/g, ' ')).replace(/\s+/g, ' ').trim();
+  let m = t.match(/^(?:opwekking|opwv?)\.?\s*[-–:]?\s*(?:nr\.?|nummer)?\s*0*(\d{1,4})[a-z]{0,3}\b\s*[-–.:)]?\s*(.*)$/i);
+  if (m) { // Opwekking: "OPW0733LS - …", "OPWV0845LS …", "Opw. 527 …", "Opwekking - 529 - …"
+    out.number = String(+m[1]); t = m[2].replace(/\s+LS$/, '');
+    if (/^(gitaar|guitar|piano|lead ?sheet|akkoorden|chords|bladmuziek|tekst)?$/i.test(t.trim())) t = 'Opwekking ' + out.number + (t.trim() ? ' – ' + t.trim().toLowerCase() : '');
+  } else if ((m = t.match(/^0*(\d{1,4})\s*(?:jdh|joh(?:annes)?\.? de heer)\s+(.+)$/i) || t.match(/^(?:jdh|joh(?:annes)?\.? de heer)\s*0*(\d{1,4})\s*[-–.:]?\s*(.+)$/i))) {
+    out.tag = 'JdH ' + (+m[1]); t = m[2]; // Johannes de Heer
+  } else if ((m = t.match(/^([A-Z]{2,5})0*(\d{1,4})(?:LS)?\b\s*[-–.:]?\s*(.+)$/))) {
+    out.tag = m[1] + ' ' + (+m[2]); t = m[3]; // andere bundel-code, bijv. "JB0002 …"
+  } else if (guessNumber && (m = t.match(/^(\d{1,4})(?:\s*[-–.:)]\s*|\s+|(?=[A-Z]))(.+)$/))) {
+    const num = m[1], rest = m[2];
+    if (/^(jan|feb|maa|mrt|apr|mei|jun|jul|aug|sep|okt|oct|nov|dec)/i.test(rest) || (num.length === 4 && +num >= 1900 && +num <= 2100)) { /* een datum, geen nummer */ }
+    else if (num.length === 2 && num[0] === '0') t = rest; // tracknummer zoals "03-…"
+    else { out.number = String(+num); t = rest; }
+  }
+  if (out.number) t = t.replace(new RegExp('^(?:in|toon)\\s+' + K + '\\b\\s*'), (_, k) => { out.key ||= keyFromChord(k); return ''; });
+  if (squashed) t = t.replace(/([a-z])([A-Z])/g, '$1 $2');
+  t = t.replace(/\s+[-–]\s*(?=\()/g, ' ').replace(/^[\s\-–.:)]+|[\s\-–]+$/g, '').replace(/\s+/g, ' ');
+  out.title = t || (out.number ? 'Opwekking ' + out.number : String(raw || '').replace(FILE_EXT, '')) || 'Lied';
+  return out;
+}
+const parseFileName = name => parseSongName(name, true);
+const isJunkName = n => /^\./.test(n) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.\w+$/i.test(n);
+function guessType(n) {
+  n = String(n).toLowerCase();
+  return n.endsWith('.pdf') ? 'application/pdf' : /\.jpe?g$/.test(n) ? 'image/jpeg' : n.endsWith('.png') ? 'image/png' : n.endsWith('.webp') ? 'image/webp' : n.endsWith('.gif') ? 'image/gif'
+    : n.endsWith('.docx') ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : '';
 }
 function fileKind(f) {
   const n = (f.name || '').toLowerCase(), t = f.type || '';
+  if (/\.(zip|backup)$/.test(n) || /\bzip\b|zip-compressed/.test(t)) return 'zip';
   if (n.endsWith('.pdf') || t === 'application/pdf') return 'pdf';
   if (t.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/.test(n)) return 'image';
   if (n.endsWith('.docx') || t.includes('wordprocessingml')) return 'docx';
@@ -786,7 +954,7 @@ function parsePasted(txt, fallbackTitle = '') {
   meta.time = dir(/\{\s*time\s*:\s*(.*?)\s*\}/i);
   lines = lines.filter(l => !/^\s*\{\s*(title|t|artist|subtitle|st|key|tempo|time)\s*:/i.test(l));
   lines = lines.filter(l => {
-    const m = l.trim().match(/^(key|toonsoort|capo|tempo|bpm|time|maatsoort)\s*:\s*(.+)$/i); if (!m) return true;
+    const m = l.trim().match(/^(key|toonsoort|capo|tempo|bpm|time|maatsoort)\s*:\s*(.+)$/i) || l.trim().match(/^(capo)\s+(\d{1,2})$/i); if (!m) return true;
     const k = m[1].toLowerCase();
     if (k === 'key' || k === 'toonsoort') meta.key = keyFromChord(m[2]) || meta.key;
     else if (k === 'capo') meta.capo = parseInt(m[2]) || 0;
@@ -794,6 +962,11 @@ function parsePasted(txt, fallbackTitle = '') {
     else meta.tempo = m[2].trim();
     return false;
   });
+  // "Toonsoort E" of "Key A" zonder dubbele punt, vaak naast de titel bovenaan het blad
+  for (let i = 0; i < Math.min(lines.length, 6) && !meta.key; i++) {
+    const m = lines[i].match(/(^|\s)(?:toonsoort|key)\s*:?\s+([A-G][b#]?m?)(?=\s|$)/i);
+    if (m) { meta.key = keyFromChord(m[2]); lines[i] = (lines[i].slice(0, m.index) + lines[i].slice(m.index + m[0].length)).replace(/\s+$/, ''); }
+  }
   while (lines.length && !lines[0].trim()) lines.shift();
   if (!meta.title && lines.length) {
     const f = lines[0].trim();
@@ -807,55 +980,209 @@ function parsePasted(txt, fallbackTitle = '') {
   const content = lines.join('\n').replace(/^\n+|\s+$/g, '');
   return newSong({ ...meta, content, source: meta.number ? 'opwekking' : 'eigen' });
 }
+// Een zip-bestand (bijv. een ingepakte map uit Google Drive) wordt een lijst losse bestanden.
+// De naam van de submap wordt een label, bijv. "kerst".
+function zipItems(z) {
+  const ok = z.list.filter(e => !e.dir && !/(^|\/)(__MACOSX|\.)/.test(e.name));
+  const parts = ok.map(e => e.name.split('/'));
+  const root = parts.length && parts.every(p => p.length > 1 && p[0] === parts[0][0]) ? 1 : 0;
+  return ok.map((e, i) => {
+    const p = parts[i], name = p[p.length - 1], folder = p.length - 1 > root ? p[p.length - 2] : '';
+    return { name, kind: fileKind({ name }), tag: folder.toLowerCase(), load: async () => new File([await zipRead(z, e)], name, { type: guessType(name) }) };
+  });
+}
+const IMPORT_KINDS = ['pdf', 'image', 'docx', 'text'];
 async function importDialog(list) {
   const files = [...list]; if (!files.length) return;
   const backup = files.find(f => fileKind(f) === 'json'); if (backup) return importBackupFile(backup);
-  const kinds = {}; files.forEach(f => { const k = fileKind(f); kinds[k] = (kinds[k] || 0) + 1; });
-  const names = { pdf: 'PDF', image: 'foto', docx: 'Word', text: 'tekst/ChordPro', other: 'onbekend bestand' };
-  const numbered = files.some(f => /^\s*(opw(ekking)?\.?\s*)?\d{1,4}(\b|_)/i.test(f.name));
-  const m = modal(`<h2>${files.length === 1 ? esc(files[0].name) : files.length + ' bestanden'} toevoegen</h2>
-    <p class="muted" style="margin-top:0">${Object.entries(kinds).map(([k, n]) => `${n}× ${names[k]}`).join(', ')}${kinds.other ? ' – onbekende bestanden worden overgeslagen' : ''}</p>
-    <label class="pick"><input type="checkbox" id="oOpw" ${numbered ? 'checked' : ''}><span>Het nummer aan het begin van de bestandsnaam is een <b>Opwekking-nummer</b></span></label>
-    ${kinds.pdf ? '<label class="pick"><input type="checkbox" id="oTxt" checked><span>Akkoorden als tekst uit de PDF halen, zodat je kunt transponeren (de PDF blijft ook bewaard)</span></label>' : ''}
-    <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="oGo">Toevoegen</button></div>`);
-  $('#oGo', m).onclick = () => importFiles(files, { opw: $('#oOpw', m).checked, extract: !!$('#oTxt', m)?.checked });
-}
-async function importFiles(files, { opw, extract }) {
-  modal('<h2>Bezig met toevoegen…</h2><p id="prog" class="muted"></p>');
-  const made = [], skipped = []; let linked = 0;
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i], kind = fileKind(f); const prog = $('#prog'); if (prog) prog.textContent = `${i + 1} van ${files.length}: ${f.name}`;
+  const onsong = [], items = [], bad = [];
+  const zips = files.filter(f => fileKind(f) === 'zip');
+  if (zips.length) modal('<h2>Bestand openen…</h2><p class="muted" style="margin-top:0">Even geduld.</p>');
+  for (const f of zips) {
     try {
-      if (kind === 'other' || kind === 'json') { skipped.push(f.name); continue; }
-      const meta = opw ? parseFileName(f.name) : { number: '', title: f.name.replace(/\.[^.]+$/, '') };
-      const existing = meta.number ? S.songs.find(s => String(s.number) === meta.number) : null;
-      if (kind === 'text' || kind === 'docx') {
-        const text = kind === 'docx' ? await docxToText(await f.arrayBuffer()) : await f.text();
-        const song = parsePasted(text, meta.title);
-        if (meta.number && !song.number) { song.number = meta.number; song.source = 'opwekking'; }
-        if (existing && !existing.content) { existing.content = song.content; existing.key ||= song.key; await saveSong(existing); linked++; continue; }
-        await saveSong(song); made.push(song); continue;
-      }
-      // pdf of foto
-      const { id, data } = await storeFile(f);
-      let song = existing;
-      if (song) { if (song.pdfId) await DB.del('files', song.pdfId); song.pdfId = id; song.fileType = f.type; linked++; }
-      else { song = newSong({ title: meta.title, number: meta.number, source: meta.number ? 'opwekking' : 'eigen', pdfId: id, fileType: f.type || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg') }); made.push(song); }
-      if (kind === 'pdf' && extract && !song.content) {
-        try { song.content = await pdfToText(data); if (!song.key) song.key = keyFromChord(firstChord(song.content)); } catch (e) { console.warn(e); }
-      }
-      await saveSong(song);
-    } catch (e) { console.warn(e); skipped.push(f.name + ' (' + e.message + ')'); }
+      const z = await zipOpen(f);
+      if (z.list.some(e => /(^|\/)OnSong\.sqlite3$/.test(e.name))) onsong.push({ name: f.name, z });
+      else items.push(...zipItems(z));
+    } catch (e) { console.warn(e); bad.push(f.name); }
   }
+  for (const f of files) if (fileKind(f) !== 'zip') items.push({ name: f.name, kind: fileKind(f), tag: '', load: async () => f });
+  const use = items.filter(it => IMPORT_KINDS.includes(it.kind) && !isJunkName(it.name));
+  const skipNames = [...items.filter(it => !use.includes(it)).map(it => it.name + ' (geen bladmuziek)'), ...bad.map(n => n + ' (kon niet geopend worden)')], skip = skipNames.length;
+  const kinds = {}; use.forEach(it => { kinds[it.kind] = (kinds[it.kind] || 0) + 1; });
+  const names = { pdf: 'PDF', image: 'foto', docx: 'Word', text: 'tekst/ChordPro' };
+  const lines = [...onsong.map(o => `🎵 OnSong-backup <span class="muted">(${esc(o.name)})</span>`), ...Object.entries(kinds).map(([k, n]) => `${n}× ${names[k]}`)];
+  if (!lines.length) { closeModal(); return toast(bad.length ? 'Dit bestand kon niet geopend worden' : 'Hier zitten geen liederen in', 3500); }
+  const plainNum = use.some(it => /^\s*\d{1,4}(?!\d)/.test(it.name));
+  const m = modal(`<h2>Liederen toevoegen</h2>
+    <p style="margin-top:0">${lines.join('<br>')}</p>
+    ${skip ? `<p class="muted" style="margin-top:0;font-size:13px">${skip} ${skip === 1 ? 'bestand is' : 'bestanden zijn'} geen bladmuziek en ${skip === 1 ? 'wordt' : 'worden'} overgeslagen.</p>` : ''}
+    ${onsong.length ? `<p class="muted" style="font-size:13px">Uit OnSong komen je liederen (PDF's en akkoorden) en je sets als playlists.</p>` : ''}
+    ${plainNum ? `<label class="pick"><input type="checkbox" id="oOpw" checked><span>Een los nummer aan het begin van de bestandsnaam is een <b>Opwekking-nummer</b></span></label>` : ''}
+    ${kinds.pdf ? `<label class="pick"><input type="checkbox" id="oTxt" ${kinds.pdf <= 20 ? 'checked' : ''}><span>Akkoorden ook als tekst uit de PDF's halen, zodat je kunt transponeren${kinds.pdf > 20 ? ' (duurt bij veel bestanden een stuk langer)' : ''}</span></label>` : ''}
+    <p class="muted" style="font-size:13px">Bestanden die er al in staan worden overgeslagen.${use.length + onsong.length > 50 ? ' Bij veel bestanden kan dit even duren: laat Liedboek open en het scherm aan.' : ''}</p>
+    <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="oGo">Toevoegen</button></div>`);
+  $('#oGo', m).onclick = () => importFiles({ onsong, items: use, skipped: skipNames, opw: $('#oOpw', m) ? $('#oOpw', m).checked : true, extract: !!$('#oTxt', m)?.checked });
+}
+async function sha256(buf) {
+  try { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf)); let s = ''; for (const b of h) s += b.toString(16).padStart(2, '0'); return s; }
+  catch { return ''; }
+}
+// Vingerafdrukken van bestanden die er al in staan, zodat dubbele bestanden worden overgeslagen
+async function hashIndex(setProg) {
+  const todo = S.songs.filter(s => s.pdfId && !s.srcHashes);
+  for (let i = 0; i < todo.length; i++) {
+    setProg(`Bestaande liederen nalopen… ${i + 1} van ${todo.length}`);
+    const f = await DB.get('files', todo[i].pdfId), h = f?.data ? await sha256(f.data) : '';
+    todo[i].srcHashes = h ? [h] : []; await saveSong(todo[i]);
+  }
+  const map = new Map(); for (const s of S.songs) for (const h of s.srcHashes || []) map.set(h, s);
+  return map;
+}
+function looksLikeChords(txt) {
+  const t = String(txt || ''), lines = t.split('\n').filter(l => l.trim());
+  // bladmuziek met noten geeft tekens als œ ˙ w uit het notenlettertype en losse maatnummers: dat is geen akkoordenblad
+  if ((t.match(/[œ˙Œ∑‰Ó]/g) || []).length >= 4) return false;
+  if (lines.filter(l => /^[\s\d.]+$/.test(l)).length > lines.length * .2) return false;
+  return lines.filter(l => lineIsChords(l)).length >= 3 || (t.match(/\[[A-G][^\]\s]{0,8}\]/g) || []).length >= 3;
+}
+function goThen(h, fn) {
+  if (location.hash === h) { route(); fn(); }
+  else { window.addEventListener('hashchange', () => setTimeout(fn, 0), { once: true }); location.hash = h; }
+}
+async function importFiles({ onsong = [], items = [], skipped = [], opw = true, extract = false }) {
+  modal(`<h2>Bezig met toevoegen…</h2><p id="prog" class="muted" style="margin-top:0;word-break:break-word"></p>
+    <div class="progbar"><i id="progBar"></i></div>
+    <p class="muted" style="font-size:13px">Laat Liedboek open en het scherm aan tot dit klaar is.</p>`);
+  const setProg = (t, frac) => { const p = $('#prog'); if (p) p.textContent = t; const b = $('#progBar'); if (b && frac !== undefined) b.style.width = Math.round(frac * 100) + '%'; };
+  await keepAwake();
+  const R = { made: [], linked: 0, dup: 0, lists: [], skipped: [...skipped] };
+  try {
+    const hashes = await hashIndex(setProg);
+    for (const o of onsong) {
+      try { await importOnSong(o.z, hashes, R, setProg, opw); } catch (e) { console.warn(e); R.skipped.push(o.name + ' (' + e.message + ')'); }
+    }
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]; setProg(`${i + 1} van ${items.length}: ${it.name}`, i / items.length);
+      try { await importOne(it, hashes, R, opw, extract); } catch (e) { console.warn(e); R.skipped.push(it.name + ' (' + e.message + ')'); }
+    }
+  } finally { wakeLock?.release?.(); wakeLock = null; }
   closeModal();
+  const nSkip = R.skipped.length;
+  if (R.made.length === 1 && !R.linked && !R.lists.length && !R.dup && !nSkip) { toast('Toegevoegd ✔'); return go('#/song/' + R.made[0].id); }
+  if (R.skipped.length) console.info('Overgeslagen:', R.skipped);
   const parts = [];
-  if (made.length) parts.push(`${made.length} nieuw`);
-  if (linked) parts.push(`${linked} gekoppeld aan een bestaand nummer`);
-  if (skipped.length) parts.push(`${skipped.length} overgeslagen`);
-  toast((parts.join(', ') || 'Niets toegevoegd') + (made.length || linked ? ' ✔' : ''), 3500);
-  if (skipped.length) console.info('Overgeslagen:', skipped);
-  if (made.length === 1 && !linked) go('#/song/' + made[0].id);
-  else { ui.sort = 'recent'; ui.filter = 'alle'; go('#/songs'); }
+  if (R.made.length) parts.push(`<b>${R.made.length}</b> ${R.made.length === 1 ? 'nieuw lied' : 'nieuwe liederen'}`);
+  if (R.linked) parts.push(`${R.linked} gekoppeld aan een lied dat er al was`);
+  if (R.lists.length) parts.push(`${R.lists.length === 1 ? 'Playlist' : R.lists.length + ' playlists'}: ${R.lists.map(p => '<b>' + esc(p.name) + '</b>').join(', ')}`);
+  if (R.dup) parts.push(`${R.dup} stond${R.dup === 1 ? '' : 'en'} er al in en ${R.dup === 1 ? 'is' : 'zijn'} overgeslagen`);
+  if (nSkip) parts.push(`${nSkip} overgeslagen (geen bladmuziek of niet te lezen)`);
+  ui.sort = 'recent'; ui.filter = 'alle'; ui.q = '';
+  goThen('#/songs', () => modal(`<h2>${R.made.length || R.linked || R.lists.length ? 'Klaar ✔' : 'Niets nieuws toegevoegd'}</h2>
+    <p style="margin-top:0">${parts.join('<br>') || 'Er zijn geen nieuwe liederen gevonden.'}</p>
+    ${R.skipped.length ? `<details><summary class="muted" style="cursor:pointer">Welke bestanden zijn overgeslagen?</summary><p class="muted" style="font-size:13px;word-break:break-word">${R.skipped.map(esc).join('<br>')}</p></details>` : ''}
+    <div class="actions">${R.lists.length === 1 ? `<a class="btn sec" href="#/playlist/${R.lists[0].id}">Playlist openen</a>` : ''}<button class="btn" data-close>OK</button></div>`));
+}
+// Eén los bestand (of een bestand uit een zip) toevoegen
+async function importOne(it, hashes, R, opw, extract) {
+  const kind = it.kind, f = await it.load(), buf = await f.arrayBuffer(), hash = await sha256(buf);
+  if (hash && hashes.has(hash)) { R.dup++; return; }
+  const meta = parseSongName(it.name, opw), tags = [meta.tag, it.tag].filter(Boolean).join(', ');
+  const text = kind === 'text' ? new TextDecoder().decode(buf) : kind === 'docx' ? await docxTextOrNull(buf) : null;
+  if (text !== null) {
+    if (!text.trim()) { R.skipped.push(it.name + ' (leeg)'); return; }
+    const song = parsePasted(text, meta.title);
+    if (meta.number && !song.number) { song.number = meta.number; song.source = 'opwekking'; }
+    song.key ||= meta.key; song.capo ||= meta.capo; song.tags = [song.tags, tags].filter(Boolean).join(', ');
+    const ex = song.number ? S.songs.find(s => String(s.number) === String(song.number) && !(s.content || '').trim()) : null;
+    const target = ex || song;
+    if (ex) { ex.content = song.content; ex.key ||= song.key; ex.capo ||= song.capo; ex.textFromPdf = false; R.linked++; } else R.made.push(song);
+    if (hash) { (target.srcHashes ||= []).push(hash); hashes.set(hash, target); }
+    await saveSong(target); return;
+  }
+  const type = kind === 'docx' ? WORD_TYPE : f.type || guessType(it.name) || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg'), id = uid();
+  await DB.put('files', { id, name: it.name, type, data: buf });
+  let song = meta.number ? S.songs.find(s => String(s.number) === meta.number && !s.pdfId) : null;
+  if (song) { song.pdfId = id; song.fileType = type; song.capo ||= meta.capo; song.key ||= meta.key; R.linked++; }
+  else { song = newSong({ title: meta.title, number: meta.number, source: meta.number ? 'opwekking' : 'eigen', key: meta.key, capo: meta.capo, tags, pdfId: id, fileType: type }); R.made.push(song); }
+  if (hash) { (song.srcHashes ||= []).push(hash); hashes.set(hash, song); }
+  if (kind === 'pdf' && extract && !(song.content || '').trim()) {
+    try { const txt = await pdfToText(buf); if (looksLikeChords(txt)) { song.content = txt; song.textFromPdf = true; song.key ||= keyFromChord(firstChord(txt)); } } catch (e) { console.warn(e); }
+  }
+  await saveSong(song);
+}
+/* ---------- OnSong-backup: liederen, bladmuziek en sets ---------- */
+// OnSong bewaart in 'notes' vaak alleen zijn eigen instellingen (JSON). Die zijn geen notitie.
+function onsongExtra(v) { try { const o = JSON.parse(String(v || '')); return o && typeof o === 'object' ? o : {}; } catch { return {}; } }
+function onsongNotes(v) {
+  const t = String(v || '').trim(); if (!t.startsWith('{')) return t;
+  try { const o = JSON.parse(t); return typeof o.notes === 'string' ? o.notes : typeof o.text === 'string' ? o.text : ''; } catch { return t; }
+}
+function toDate(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'string' && !/^\d+(\.\d+)?$/.test(v)) { const d = new Date(v); return isNaN(d) ? null : d; }
+  let n = +v; if (n > 1e12) n /= 1000; else if (n < 9e8) n += 978307200; // milliseconden of Apple-tijd
+  return new Date(n * 1000);
+}
+function dateFromTitle(t) {
+  const s = String(t || '').toLowerCase();
+  let m = s.match(/\b(\d{1,2})\s+(jan|feb|maa|mrt|apr|mei|jun|jul|aug|sep|okt|oct|nov|dec)[a-z]*\.?\s+(\d{4})\b/);
+  if (m) { const mi = ['jan', 'feb', 'maa', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'].indexOf({ mrt: 'maa', oct: 'okt' }[m[2]] || m[2]); if (mi >= 0 && +m[1] >= 1 && +m[1] <= 31) return `${m[3]}-${String(mi + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+  m = s.match(/\b(\d{1,2})[-./](\d{1,2})[-./](\d{4})\b/);
+  if (m && +m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return '';
+}
+async function importOnSong(z, hashes, R, setProg, opw) {
+  setProg('OnSong-backup lezen…', 0);
+  const sq = sqliteOpen(await zipRead(z, z.list.find(e => /(^|\/)OnSong\.sqlite3$/.test(e.name))));
+  const songs = sq.rows('Song').filter(s => !s.deleted && !/^(welcome_|template_)/.test(String(s.ID)));
+  const folder = {};
+  for (const e of z.list) { const m = !e.dir && e.name.match(/(?:^|\/)Songs\/([^/]+)\/([^/]+)$/); if (m) (folder[m[1]] ||= []).push(e); }
+  const idMap = {};
+  for (let i = 0; i < songs.length; i++) {
+    const s = songs[i], title = String(s.title || '').trim(); setProg(`OnSong: ${i + 1} van ${songs.length} – ${title}`, i / songs.length);
+    try {
+      const have = S.songs.find(x => x.onsongId === s.ID); if (have) { idMap[s.ID] = have.id; R.dup++; continue; }
+      const meta = parseSongName(title, opw);
+      const song = newSong({ title: meta.title, number: meta.number, source: meta.number ? 'opwekking' : 'eigen', artist: String(s.byline || ''), key: keyFromChord(s.key) || meta.key, capo: +s.capo || meta.capo || 0, tempo: +s.tempo > 0 ? String(Math.round(s.tempo)) : String(onsongExtra(s.notes).tempo || ''), time: String(onsongExtra(s.notes).timeSignature || ''), tags: [meta.tag, s.keywords].filter(Boolean).join(', '), notes: onsongNotes(s.notes), onsongId: s.ID });
+      const content = String(s.content || '').trim();
+      if (!s.usefile && content && content.replace(/\s+/g, ' ') !== title) {
+        const p = parsePasted(content, song.title);
+        song.content = p.content; song.key ||= p.key; song.capo ||= p.capo; song.tempo ||= p.tempo; song.time = p.time; song.artist ||= p.artist;
+      }
+      const files = folder[s.ID] || [];
+      const att = files.find(e => /\.pdf$/i.test(e.name)) || files.find(e => /\.(png|jpe?g|webp|gif)$/i.test(e.name));
+      const doc = files.find(e => /\.docx$/i.test(e.name));
+      let docBuf = null;
+      if (!att && doc && !song.content) {
+        docBuf = await zipRead(z, doc); const txt = await docxTextOrNull(docBuf);
+        if (txt !== null) { const p = parsePasted(txt, song.title); song.content = p.content; song.key ||= p.key; song.capo ||= p.capo; docBuf = null; }
+      }
+      if (att || docBuf) {
+        const buf = docBuf || await zipRead(z, att), hash = await sha256(buf);
+        if (hash && hashes.has(hash) && !song.content) { const ex = hashes.get(hash); ex.onsongId ||= s.ID; await saveSong(ex); idMap[s.ID] = ex.id; R.dup++; continue; }
+        const name = (att || doc).name.split('/').pop(), type = guessType(name) || 'application/pdf', id = uid();
+        await DB.put('files', { id, name, type, data: buf });
+        song.pdfId = id; song.fileType = type;
+        if (hash) { song.srcHashes = [hash]; hashes.set(hash, song); }
+      }
+      if (!song.pdfId && !song.content.trim()) { R.skipped.push(title + ' (leeg)'); continue; }
+      await saveSong(song); idMap[s.ID] = song.id; R.made.push(song);
+    } catch (e) { console.warn(e); R.skipped.push(title + ' (' + e.message + ')'); }
+  }
+  // Sets worden playlists (dubbel opgeslagen sets maar één keer)
+  const setItems = sq.rows('SongSetItem'), seen = new Set();
+  for (const set of sq.rows('SongSet')) {
+    const its = setItems.filter(x => x.setID === set.ID).sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
+    const when = toDate(set.datetime) || toDate(set.created);
+    const date = dateFromTitle(set.title) || (when ? isoDate(when) : '');
+    const key = [set.title, date, its.map(x => x.songID).join(',')].join('|');
+    if (seen.has(key) || S.playlists.some(p => p.onsongId === set.ID || p.onsongKey === key)) continue;
+    seen.add(key);
+    const list = its.map(x => idMap[x.songID] ? { type: 'song', songId: idMap[x.songID], transpose: +x.transpose || 0 } : null).filter(Boolean);
+    if (!list.length) continue;
+    const p = { id: uid(), name: String(set.title || 'OnSong-set'), date, items: list, notes: onsongNotes(set.notes), created: Date.now(), onsongId: set.ID, onsongKey: key };
+    await savePlaylist(p); R.lists.push(p);
+  }
 }
 function pasteDialog(prefill = '') {
   const m = modal(`<h2>Tekst plakken</h2>
@@ -870,7 +1197,7 @@ function pasteDialog(prefill = '') {
 async function pickAndImport() { const files = await pickFiles(''); if (files.length) importDialog(files); }
 function addMenu() {
   const m = modal(`<h2>Lied toevoegen</h2>
-    <button class="btn sec block" data-a="files">📂 Bestanden kiezen<br><small style="font-weight:400">PDF, Word, foto of ChordPro – van je tablet, Google Drive of een USB-stick</small></button>
+    <button class="btn sec block" data-a="files">📂 Bestanden kiezen<br><small style="font-weight:400">PDF, Word, foto, ChordPro, zip of OnSong-backup – van je tablet, Google Drive of een USB-stick</small></button>
     <button class="btn sec block" data-a="paste">📋 Tekst met akkoorden plakken</button>
     <button class="btn sec block" data-a="new">✏️ Nieuw lied typen</button>
     <p class="muted" style="font-size:13px">Tip: in de Google Drive-app kun je bij een bestand ook kiezen voor <b>⋮ → Een kopie sturen → Liedboek</b> (als de app geïnstalleerd is).</p>
@@ -972,7 +1299,7 @@ VIEWS.songs = () => {
     list = sortedSongs(list);
     $('#list').innerHTML = list.map(s => `<a class="row" href="#/song/${s.id}"><span class="num ${s.number ? '' : 'empty'}">${esc(s.number)}</span>
       <div class="main"><div class="t">${esc(s.title || '(zonder titel)')}</div><div class="s">${esc([s.artist, songKey(s) && 'Toon ' + songKey(s), s.tempo && '♩ ' + s.tempo, s.tags].filter(Boolean).join(' · ') || '\u00a0')}</div></div>
-      ${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${s.pdfId ? `<span class="tag">${(s.fileType || '').startsWith('image/') ? 'FOTO' : 'PDF'}</span>` : ''}${s.content ? '<span class="tag">♪</span>' : ''}</a>`).join('')
+      ${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${s.pdfId ? `<span class="tag">${ATTACH_LABEL[attachKind(s)].toUpperCase()}</span>` : ''}${s.content ? '<span class="tag">♪</span>' : ''}</a>`).join('')
       || `<div class="empty-state">${S.songs.length ? 'Niets gevonden.' : 'Nog geen liederen.<br>Tik op <b>＋</b> om te beginnen.'}</div>`;
   };
   $('#q').oninput = e => { ui.q = e.target.value; draw(); };
@@ -1010,7 +1337,7 @@ function openViewer(ctx) {
 
   const hasText = !!(song.content || '').trim();
   const isImg = (song.fileType || '').startsWith('image/');
-  const vs = { steps: item ? (item.transpose || 0) : 0, capo: song.capo || 0, chords: true, mode: hasText ? 'text' : (song.pdfId ? 'pdf' : 'text'), auto: false, drawing: false };
+  const vs = { steps: item ? (item.transpose || 0) : 0, capo: song.capo || 0, chords: true, mode: song.pdfId && (!hasText || (song.textFromPdf && !(item && item.transpose))) ? 'pdf' : 'text', auto: false, drawing: false };
   const back = pl ? `#/playlist/${pl.id}` : '#/songs';
   keepAwake(); cleanup.push(() => { wakeLock?.release?.(); wakeLock = null; });
   if (Metro.el) Metro.forSong(song);
@@ -1044,7 +1371,7 @@ function openViewer(ctx) {
       ${hasText && textMode ? `<div class="grp"><button id="chT" class="${vs.chords ? 'on' : ''}" title="Akkoorden tonen/verbergen">Akk</button><button id="chD" title="Gitaargrepen van dit lied">🎸</button></div>` : ''}
       <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus">✍️</button><button id="metroBtn" title="Metronoom">♩${song.tempo ? ' ' + esc(song.tempo) : ''}</button>
         <button id="auto" class="${vs.auto ? 'on' : ''}" title="Automatisch scrollen">${vs.auto ? '⏸' : '⏬'}</button>${vs.auto ? `<button id="sDown">−</button><span class="muted" style="min-width:18px;text-align:center">${S.settings.speed}</span><button id="sUp">+</button>` : ''}</div>
-      ${hasText && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${isImg ? 'Foto' : 'PDF'}</button></div>` : ''}
+      ${hasText && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
       <div class="grp"><button id="fs" title="Volledig scherm">⛶</button></div>
       ${vs.steps && hasText ? `<div class="grp"><button id="keep" title="Deze toonsoort vast opslaan" style="font-size:14px">💾 ${pl ? 'Bewaard in playlist' : 'Opslaan in ' + esc(sound || 'deze toon')}</button></div>` : ''}
       ${shape ? `<span class="muted" style="font-size:13px">grepen in ${esc(shape)}</span>` : ''}
@@ -1181,13 +1508,14 @@ Opmerking: {c: 2x spelen}</div>
     <div id="prevBox" class="preview" hidden><div class="sheet" id="prevSheet"></div></div>
     <label class="f">Vaste notitie bij dit lied</label><textarea id="e_notes" placeholder="Bijv. capo 2, intro piano alleen…">${esc(song.notes)}</textarea>
     <div class="card" style="margin-top:14px"><h3>📄 Bestand (PDF of foto van bladmuziek)</h3>
-      <div class="muted">${song.pdfId ? (isImg ? 'Er is een foto gekoppeld.' : 'Er is een PDF gekoppeld.') : 'Geen bestand gekoppeld.'}</div>
+      <div class="muted">${song.pdfId ? ({ image: 'Er is een foto gekoppeld.', word: 'Er is een Word-bestand gekoppeld.', pdf: 'Er is een PDF gekoppeld.' })[attachKind(song)] : 'Geen bestand gekoppeld.'}</div>
       <div class="row-actions"><button class="btn sec" id="pdfAdd">${song.pdfId ? 'Bestand vervangen' : 'PDF of foto toevoegen'}</button>
-      ${song.pdfId && !isImg ? '<button class="btn sec" id="pdfText">Tekst uit PDF halen</button>' : ''}${song.pdfId ? '<button class="btn danger" id="pdfDel">Bestand verwijderen</button>' : ''}</div></div>
+      ${song.pdfId && attachKind(song) === 'pdf' ? '<button class="btn sec" id="pdfText">Tekst uit PDF halen</button>' : ''}${song.pdfId ? '<button class="btn danger" id="pdfDel">Bestand verwijderen</button>' : ''}</div></div>
     ${isNew ? '' : '<button class="btn danger" id="del" style="margin:10px 0 40px">🗑 Lied verwijderen</button>'}
   </div>`;
   $('#e_source').value = song.source || 'eigen';
   const read = () => Object.assign(song, {
+    textFromPdf: song.textFromPdf && $('#e_content').value.replace(/\s+$/, '') === (song.content || '').replace(/\s+$/, ''),
     title: $('#e_title').value.trim() || 'Zonder titel', artist: $('#e_artist').value.trim(), number: $('#e_number').value.trim(),
     key: $('#e_key').value, tempo: $('#e_tempo').value.trim(), time: $('#e_time').value, source: $('#e_source').value, tags: $('#e_tags').value.trim(),
     content: $('#e_content').value.replace(/\s+$/, ''), notes: $('#e_notes').value,
@@ -1201,7 +1529,7 @@ Opmerking: {c: 2x spelen}</div>
     const [f] = await pickFiles('', false); if (!f) return;
     const kind = fileKind(f); if (kind !== 'pdf' && kind !== 'image') return toast('Kies een PDF of een foto');
     read(); if (song.pdfId) await DB.del('files', song.pdfId);
-    const { id: fid, data } = await storeFile(f); song.pdfId = fid; song.fileType = f.type || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg');
+    const { id: fid, data } = await storeFile(f); song.pdfId = fid; song.fileType = f.type || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg'); delete song.srcHashes;
     if (song.ink) song.ink.pdf = [];
     if (!song.title || song.title === 'Zonder titel') { const m = parseFileName(f.name); song.title = m.title; song.number = song.number || m.number; }
     if (kind === 'pdf' && !song.content.trim() && await confirmBox('Tekst ophalen?', 'Wil je proberen de akkoorden als tekst uit deze PDF te halen, zodat je kunt transponeren?', 'Ja', 'Nee')) {
@@ -1215,7 +1543,7 @@ Opmerking: {c: 2x spelen}</div>
   };
   const pd = $('#pdfDel'); if (pd) pd.onclick = async () => {
     if (!await confirmBox('Bestand verwijderen?', 'De PDF of foto wordt van dit lied verwijderd. De tekst blijft staan.', 'Verwijderen')) return;
-    read(); await DB.del('files', song.pdfId); song.pdfId = null; song.fileType = ''; if (song.ink) song.ink.pdf = []; await saveSong(song); VIEWS.edit(song.id);
+    read(); await DB.del('files', song.pdfId); song.pdfId = null; song.fileType = ''; song.srcHashes = []; song.textFromPdf = false; if (song.ink) song.ink.pdf = []; await saveSong(song); VIEWS.edit(song.id);
   };
   const del = $('#del'); if (del) del.onclick = async () => {
     if (!await confirmBox('Lied verwijderen?', `“${song.title}” wordt verwijderd, ook uit je playlists. Dit kan niet ongedaan worden gemaakt.`, 'Verwijderen')) return;
@@ -1406,17 +1734,18 @@ VIEWS.more = async () => {
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Chrome:</b> menu ⋮ → <i>App installeren</i> of <i>Toevoegen aan startscherm</i>.<br><b>Samsung Internet:</b> menu ☰ → <i>Pagina toevoegen aan</i> → <i>Startscherm</i>.</p>`}
     </div>
     <div class="card"><h3>➕ Liederen toevoegen</h3>
-      <button class="btn block" id="iFiles">📂 Bestanden kiezen (PDF, Word, foto, ChordPro)</button>
+      <button class="btn block" id="iFiles">📂 Bestanden kiezen (PDF, Word, foto, ChordPro, zip)</button>
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button>
-      <p class="muted" style="font-size:13px;margin-bottom:0">De bestandskiezer van je tablet toont ook <b>Google Drive</b> (tik op ☰ links bovenin). Of open de Drive-app en kies bij een bestand <b>⋮ → Een kopie sturen → Liedboek</b>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p></div>
+      <p class="muted" style="font-size:13px;margin-bottom:0">De bestandskiezer van je tablet toont ook <b>Google Drive</b> (tik op ☰ links bovenin). Of open de Drive-app en kies bij een bestand <b>⋮ → Een kopie sturen → Liedboek</b>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p>
+      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van OnSong overstappen?</b> Maak in OnSong een backup (bijv. naar Google Drive) en kies dat <b>.backup</b>-bestand hier. Je liederen en sets komen er dan in. <b>Een hele map?</b> Pak hem in als zip (op de Mac: rechtsklik → Comprimeer) en kies het zip-bestand. Bestanden die er al in staan worden overgeslagen.</p></div>
     <div class="card"><h3>🎸 Gereedschap</h3>
       <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords">🎸 Akkoordenboek</a><button class="btn sec" id="metro">♩ Metronoom</button></div></div>
     <div class="card"><h3>🎶 Over de koppeling met Opwekking</h3>
       <p style="margin:0 0 8px">Opwekking heeft geen open koppeling voor andere apps (de koppeling met OnSong is een gesloten samenwerking). Zo krijg je de liederen er tóch in:</p>
       <ol style="margin:0;padding-left:20px">
         <li>Koop bij de Opwekking-shop de <b>“Downloads voor apps”</b> (gitaarakkoorden, één PDF per lied).</li>
-        <li>Pak het zip-bestand uit (bijv. in Google Drive of Mijn bestanden) en kies <b>Bestanden kiezen</b>. Selecteer alle PDF's in één keer.</li>
-        <li>Het <b>nummer</b> wordt uit de bestandsnaam gehaald. Bestaat het nummer al, dan wordt de PDF eraan gekoppeld.</li>
+        <li>Kies bij <b>Bestanden kiezen</b> het zip-bestand, of selecteer alle PDF's in één keer.</li>
+        <li>Het <b>nummer</b> wordt uit de bestandsnaam gehaald (ook uit namen als <i>OPW0733LS</i> of <i>Opw. 527</i>). Staat dat lied er al in zonder PDF, dan wordt de PDF eraan gekoppeld.</li>
       </ol>
       <p class="muted" style="font-size:13px;margin-bottom:0">Of kopieer een lied uit de Opwekking-app en kies <b>Tekst plakken</b>. Liederen zijn auteursrechtelijk beschermd: gebruik alleen wat je zelf hebt gekocht of mag gebruiken.</p>
       <div class="row-actions"><a class="btn sec" href="https://shop.opwekking.nl/categorie/muziek/bladmuziek/gitaarakkoorden/downloads-voor-apps/" target="_blank" rel="noopener">Naar Opwekking-shop ↗</a></div></div>
