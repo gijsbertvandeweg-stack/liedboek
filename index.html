@@ -108,6 +108,10 @@ body.full nav.tabs{display:none}
 .preview{background:var(--card);border:1px solid var(--line);border-radius:12px;max-height:60vh;overflow:auto}
 .preview .sheet{padding:12px 14px 20px;font-size:17px}
 .row-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.progbar i.busy{width:35%;animation:busy 1.4s ease-in-out infinite}
+@keyframes busy{0%{margin-left:0}50%{margin-left:65%}100%{margin-left:0}}
+.hint{border-color:var(--accent);background:var(--accent-soft)}
+.hint p{margin:6px 0 0}
 .err{color:var(--danger)}
 /* tekenen met stylus */
 .inkhost{position:relative}
@@ -179,13 +183,30 @@ function nextSunday() { const d = new Date(); d.setDate(d.getDate() + ((7 - d.ge
 function niceDate(iso) { if (!iso) return ''; const d = new Date(iso + 'T12:00'); return isNaN(d) ? iso : d.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); }
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 // Zonder "accept" toont Android de volledige bestandskiezer, mét Google Drive, Downloads, enz.
-function pickFiles(accept = '', multiple = true) {
+// wait: na het kiezen meteen laten zien dat het bestand nog binnenkomt (Google Drive downloadt eerst)
+function pickFiles(accept = '', multiple = true, wait = false) {
   return new Promise(res => {
     const old = $('#filePick'); const inp = old.cloneNode(); old.replaceWith(inp);
     if (accept) inp.accept = accept; inp.multiple = multiple;
-    inp.onchange = () => res([...inp.files]); inp.click();
+    let done = false, shown = null;
+    const onVis = () => {
+      if (document.visibilityState !== 'visible' || done || shown) return;
+      setTimeout(() => {
+        if (done || shown) return;
+        shown = modal(`<h2>Bestand ophalen…</h2><p class="muted" style="margin-top:0">Komt het uit Google Drive? Dan wordt het eerst gedownload. Bij een groot bestand kan dat een paar minuten duren. Laat het scherm aan.</p><div class="progbar"><i class="busy"></i></div><div class="actions"><button class="btn sec" data-close>Verbergen</button></div>`);
+      }, 600);
+    };
+    const finish = files => {
+      if (done) return; done = true; document.removeEventListener('visibilitychange', onVis);
+      if (shown && shown.isConnected) closeModal(); res(files);
+    };
+    if (wait) document.addEventListener('visibilitychange', onVis);
+    inp.onchange = () => finish([...inp.files]);
+    inp.addEventListener('cancel', () => finish([]));
+    inp.click();
   });
 }
+async function pickBackup() { const [f] = await pickFiles('', false, true); if (f) importBackupFile(f); }
 function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Kon ' + src + ' niet laden')); document.head.appendChild(s); }); }
 
 /* =========================================================
@@ -1299,8 +1320,12 @@ VIEWS.songs = () => {
   <div class="toolbar"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst…" value="${esc(ui.q)}">
   <div class="chips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}
   <select id="sort"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option></select></div></div>
+  ${localStorage.getItem('liedboek-ophalen') ? '' : `<div class="list" style="padding-bottom:0"><div class="card hint" id="getHint"><b>📥 Je liederen ophalen</b>
+    <p>Staan je liederen in een Liedboek-backup (zip), bijvoorbeeld in Google Drive? Tik op <b>Ophalen</b> en kies dat bestand. Dat doe je één keer; daarna staat alles op dit apparaat.</p>
+    <div class="row-actions"><button class="btn" id="hintGo">📥 Ophalen</button><button class="btn sec" id="hintNo">Niet nodig</button></div></div></div>`}
   <div id="list" class="list"></div><button class="fab" id="fab" aria-label="Lied toevoegen">＋</button>`;
   $('#sort').value = ui.sort;
+  if ($('#getHint')) { $('#hintGo').onclick = pickBackup; $('#hintNo').onclick = () => { localStorage.setItem('liedboek-ophalen', 'nee'); $('#getHint').parentNode.remove(); }; }
   const draw = () => {
     const q = ui.q.toLowerCase().trim();
     let list = S.songs.filter(s => ui.filter === 'alle' || (ui.filter === 'pdf' ? s.pdfId : ui.filter === 'opwekking' ? (s.source === 'opwekking' || s.number) : s.source === 'eigen'));
@@ -1779,16 +1804,19 @@ async function exportBackup() {
 }
 async function importBackupFile(f) {
   if (fileKind(f) === 'zip') {
-    let z; try { z = await zipOpen(f); } catch { return toast('Dit is geen geldig backupbestand'); }
-    return z.list.some(e => e.name === 'liedboek.json') ? restoreZip(z) : importDialog([f]);
+    progModal('Backup openen…')(f.size > 50e6 ? 'Groot bestand: komt het uit Google Drive, dan wordt het eerst gedownload. Dat kan een paar minuten duren.' : 'Even geduld…');
+    keepAwake();
+    let z; try { z = await zipOpen(f); } catch (e) { console.warn(e); closeModal(); return toast('Dit bestand kon niet geopend worden. Probeer het nog eens.', 4000); }
+    if (z.list.some(e => e.name === 'liedboek.json')) return restoreZip(z);
+    closeModal(); return importDialog([f]);
   }
   let d; try { d = JSON.parse(await f.text()); } catch { return toast('Dit is geen geldig backupbestand'); }
   if (d.app !== 'liedboek') return toast('Dit is geen Liedboek-backup');
   return restoreData(d, async x => b64ToBuf(x.data));
 }
 async function restoreZip(z) {
-  let d; try { d = JSON.parse(new TextDecoder().decode(await zipRead(z, z.list.find(e => e.name === 'liedboek.json')))); } catch { return toast('Dit is geen geldig backupbestand'); }
-  if (d.app !== 'liedboek') return toast('Dit is geen Liedboek-backup');
+  let d; try { d = JSON.parse(new TextDecoder().decode(await zipRead(z, z.list.find(e => e.name === 'liedboek.json')))); } catch (e) { console.warn(e); closeModal(); return toast('Dit backupbestand kon niet gelezen worden', 4000); }
+  if (d.app !== 'liedboek') { closeModal(); return toast('Dit is geen Liedboek-backup'); }
   const byName = new Map(z.list.map(e => [e.name, e]));
   return restoreData(d, async x => { const e = byName.get(x.path); if (!e) throw new Error('bestand ontbreekt in de backup'); return zipRead(z, e); });
 }
@@ -1837,6 +1865,7 @@ async function restoreData(d, readFile) {
   if (R.notes) parts.push(n(R.notes, 'notitie', 'notities'));
   if (R.dup) parts.push(`${R.dup} stond${R.dup === 1 ? '' : 'en'} er al in en ${R.dup === 1 ? 'is' : 'zijn'} overgeslagen`);
   if (R.fail.length) parts.push(`${R.fail.length} lukte${R.fail.length === 1 ? '' : 'n'} niet`);
+  localStorage.setItem('liedboek-ophalen', 'klaar'); // de 'Je liederen ophalen'-kaart is dan niet meer nodig
   ui.sort = 'titel'; ui.filter = 'alle'; ui.q = '';
   goThen('#/songs', () => modal(`<h2>${R.songs || R.lists || R.notes ? 'Klaar ✔' : 'Niets nieuws teruggezet'}</h2>
     <p style="margin-top:0">${parts.join('<br>') || 'Alles uit deze backup stond er al in.'}</p>
@@ -1895,7 +1924,7 @@ VIEWS.more = async () => {
   $('#sAcc').onchange = e => { st.accidentals = e.target.value; saveSettings(); };
   $('#sFinger').onchange = e => { st.finger = e.target.value; saveSettings(); };
   $('#sFont').oninput = e => { st.font = +e.target.value; $('#fv').textContent = st.font + 'px'; saveSettings(); };
-  $('#bExp').onclick = exportBackup; $('#bImp').onclick = async () => { const [f] = await pickFiles('', false); if (f) importBackupFile(f); };
+  $('#bExp').onclick = exportBackup; $('#bImp').onclick = pickBackup;
   let usage = ''; try { const e = await navigator.storage?.estimate?.(); if (e) usage = ` · ${(e.usage / 1048576).toFixed(1)} MB gebruikt`; } catch { }
   const s = $('#stats'); if (s) s.textContent = `${S.songs.length} liederen · ${S.playlists.length} playlists · ${S.notes.length} notities${usage}`;
 };
