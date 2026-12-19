@@ -77,6 +77,13 @@ body.full nav.tabs{display:none}
 .modal .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 .pick{display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid var(--line)}
 .pick input{width:22px;height:22px;flex:none}
+.pick .pt{flex:1;min-width:0}
+.pick .tag{flex:none;white-space:nowrap}
+.pickhead{position:sticky;top:-16px;z-index:2;background:var(--bg);margin:-16px -16px 0;padding:16px 16px 8px;border-bottom:1px solid var(--line)}
+.pmsg{font-size:13px;margin-top:8px;color:var(--muted);line-height:1.4}
+.psel{margin-top:8px;gap:6px}
+.psel .chip{padding:4px 10px;font-size:13px}
+.modal .actions.stick{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));z-index:2;background:var(--bg);margin:0 -16px calc(-16px - env(safe-area-inset-bottom));padding:10px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .progbar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:6px 0}.progbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:12px;z-index:99;font-size:14px;max-width:90vw}
 /* viewer */
@@ -308,6 +315,12 @@ const songById = id => S.songs.find(s => s.id === id);
 // Opwekking-liederen zijn bladmuziek of akkoorden. Zonder keuze (alle oude liederen) is het bladmuziek.
 const isOpw = s => s.source === 'opwekking' || !!s.number;
 const opwSoort = s => s.opwSoort === 'akkoorden' ? 'akkoorden' : 'bladmuziek';
+// Muziekbanken: dezelfde knoppen bij Liederen en bij Liederen kiezen
+const BANKS = { alle: 'Alle', opwAk: 'Opwekking Akkoorden', opwBl: 'Opwekking Bladmuziek', pdf: 'Muziek', eigen: 'Eigen' };
+function inBank(s, f) {
+  return f === 'alle' || (f === 'pdf' ? !!s.pdfId : f === 'opwAk' ? isOpw(s) && opwSoort(s) === 'akkoorden' : f === 'opwBl' ? isOpw(s) && opwSoort(s) === 'bladmuziek' : s.source === 'eigen');
+}
+const normNum = n => String(n ?? '').trim().replace(/^0+(?=\d)/, '');
 function newSong(o = {}) { return { id: uid(), title: '', artist: '', number: '', source: 'eigen', key: '', capo: 0, tempo: '', time: '', tags: '', content: '', notes: '', pdfId: null, fileType: '', ink: {}, created: Date.now(), ...o }; }
 
 /* =========================================================
@@ -1337,17 +1350,76 @@ function confirmBox(title, text, yes = 'Ja', no = 'Annuleren') {
   });
 }
 function songPicker(onPick) {
-  const m = modal(`<h2>Liederen kiezen</h2><input type="search" id="pq" placeholder="Zoek op titel of nummer…"><div id="plist" style="margin-top:8px"></div>
-    <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="pOk">Toevoegen</button></div>`);
-  const chosen = [];
-  const draw = () => {
-    const q = $('#pq', m).value.toLowerCase().trim();
-    const list = sortedSongs(S.songs.filter(s => !q || (s.title + ' ' + s.number + ' ' + s.artist).toLowerCase().includes(q))).slice(0, 200);
-    $('#plist', m).innerHTML = list.map(s => `<label class="pick"><input type="checkbox" value="${s.id}" ${chosen.includes(s.id) ? 'checked' : ''}><span class="num ${s.number ? '' : 'empty'}">${esc(s.number)}</span><span>${esc(s.title)}</span></label>`).join('') || '<div class="empty-state">Geen liederen gevonden</div>';
-    $$('input[type=checkbox]', m).forEach(c => c.onchange = () => { if (c.checked) chosen.push(c.value); else chosen.splice(chosen.indexOf(c.value), 1); $('#pOk', m).textContent = `Toevoegen (${chosen.length})`; });
+  let bank = localStorage.getItem('liedboek-kiesbank'); if (!BANKS[bank]) bank = 'alle';
+  const m = modal(`<div class="pickhead"><h2>Liederen kiezen</h2>
+    <div class="chips" id="pBanks">${Object.keys(BANKS).map(f => `<button class="chip" data-b="${f}">${BANKS[f]}</button>`).join('')}</div>
+    <input type="search" id="pq" placeholder="Zoek op titel, of tik nummers: 365 449 311" enterkeyhint="done" autocomplete="off" style="margin-top:8px">
+    <div id="pMsg" class="pmsg" hidden></div><div id="pSel" class="chips psel" hidden></div></div>
+    <div id="plist"></div>
+    <div class="actions stick"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="pOk">Toevoegen</button></div>`);
+  const chosen = [], off = new Set(); // gekozen (op volgorde) en bewust uitgevinkt
+  let pending = []; // gekozen via de nummers die nu in het zoekveld staan
+  const NUMS = /^[\d\s,;.+\/-]*\d[\d\s,;.+\/-]*$/;
+  const tokens = q => q.split(/\D+/).filter(Boolean).map(normNum);
+  const byNum = (t, f) => S.songs.filter(s => normNum(s.number) === t && inBank(s, f));
+  const tagOf = s => [isOpw(s) ? (opwSoort(s) === 'akkoorden' ? 'Akkoorden' : 'Bladmuziek') : 'Eigen', s.pdfId ? ATTACH_LABEL[attachKind(s)] : s.content ? 'Tekst' : ''].filter(Boolean).join(' · ');
+  const commit = () => { pending.forEach(id => { if (!chosen.includes(id)) chosen.push(id); }); pending = []; };
+  const all = () => [...chosen, ...pending.filter(id => !chosen.includes(id))];
+  const drawSel = () => {
+    const ids = all();
+    $('#pOk', m).textContent = ids.length ? `Toevoegen (${ids.length})` : 'Toevoegen';
+    $('#pSel', m).hidden = !ids.length;
+    $('#pSel', m).innerHTML = '<span class="muted">Gekozen:</span>' + ids.map(id => { const x = songById(id); if (!x) return ''; const t = x.title.length > 22 ? x.title.slice(0, 21) + '…' : x.title;
+      return `<button class="chip on" data-rm="${id}" title="Weghalen">${esc((x.number ? x.number + ' ' : '') + t)} ✕</button>`; }).join('');
+    $$('#pSel [data-rm]', m).forEach(b => b.onclick = () => { commit(); const id = b.dataset.rm; off.add(id); if (chosen.includes(id)) chosen.splice(chosen.indexOf(id), 1); draw(); });
   };
-  $('#pq', m).oninput = draw; draw(); setTimeout(() => $('#pq', m).focus(), 50);
-  $('#pOk', m).onclick = () => { closeModal(); onPick(chosen); };
+  const draw = () => {
+    $$('#pBanks .chip', m).forEach(b => b.classList.toggle('on', b.dataset.b === bank));
+    const raw = $('#pq', m).value, q = raw.toLowerCase().trim(), msg = [];
+    let list;
+    pending = [];
+    if (NUMS.test(raw)) { // een of meer nummers: die meteen aanvinken
+      const ts = [...new Set(tokens(raw))], amb = [], none = [];
+      list = [];
+      for (const t of ts) {
+        const hits = byNum(t, bank);
+        hits.forEach(x => { if (!list.includes(x)) list.push(x); });
+        if (hits.length === 1) { if (!off.has(hits[0].id)) pending.push(hits[0].id); }
+        else if (hits.length > 1) amb.push(t);
+        else {
+          const elders = ['opwAk', 'opwBl', 'eigen'].filter(b => b !== bank && byNum(t, b).length).map(b => BANKS[b]);
+          none.push(t + (elders.length ? ` (staat wel in ${elders.join(' en ')})` : ''));
+        }
+      }
+      if (ts.length === 1) sortedSongs(S.songs.filter(x => inBank(x, bank) && !list.includes(x) && (x.title + ' ' + x.number).toLowerCase().includes(q))).slice(0, 50).forEach(x => list.push(x));
+      if (amb.length) msg.push(`<b>${amb.join(', ')}</b>: meerdere versies, vink zelf aan welke je wilt.`);
+      if (none.length) msg.push(`Niet gevonden${bank === 'alle' ? '' : ' in ' + BANKS[bank]}: ${none.join(', ')}`);
+      if (pending.length && (amb.length || none.length || ts.length > 1)) msg.push('Druk op Enter om deze vast te zetten en verder te zoeken.');
+    } else {
+      list = sortedSongs(S.songs.filter(x => inBank(x, bank) && (!q || (x.title + ' ' + x.number + ' ' + x.artist).toLowerCase().includes(q)))).slice(0, 200);
+    }
+    $('#pMsg', m).hidden = !msg.length; $('#pMsg', m).innerHTML = msg.join('<br>');
+    const on = all();
+    $('#plist', m).innerHTML = list.map(x => `<label class="pick"><input type="checkbox" value="${x.id}" ${on.includes(x.id) ? 'checked' : ''}><span class="num ${x.number ? '' : 'empty'}">${esc(x.number)}</span><span class="pt">${esc(x.title)}</span><span class="tag">${tagOf(x)}</span></label>`).join('')
+      || `<div class="empty-state">Geen liederen gevonden${bank === 'alle' ? '' : ' in ' + BANKS[bank]}</div>`;
+    $$('#plist input[type=checkbox]', m).forEach(c => c.onchange = () => {
+      commit(); const id = c.value;
+      if (c.checked) { off.delete(id); if (!chosen.includes(id)) chosen.push(id); }
+      else { off.add(id); if (chosen.includes(id)) chosen.splice(chosen.indexOf(id), 1); }
+      drawSel();
+    });
+    drawSel();
+  };
+  let wasNums = false;
+  $('#pq', m).oninput = () => {
+    const isNums = NUMS.test($('#pq', m).value);
+    if (wasNums && !isNums && $('#pq', m).value.trim()) commit(); // van nummers naar een titel zoeken: nummers houden
+    wasNums = isNums; draw();
+  };
+  $('#pq', m).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); commit(); $('#pq', m).value = ''; wasNums = false; draw(); } };
+  $$('#pBanks .chip', m).forEach(b => b.onclick = () => { bank = b.dataset.b; localStorage.setItem('liedboek-kiesbank', bank); draw(); });
+  draw(); setTimeout(() => $('#pq', m).focus(), 50);
+  $('#pOk', m).onclick = () => { const ids = all(); closeModal(); onPick(ids); };
 }
 
 /* =========================================================
@@ -1377,7 +1449,7 @@ function sortedSongs(list) {
   });
 }
 VIEWS.songs = () => {
-  const F = { alle: 'Alle', opwAk: 'Opwekking Akkoorden', opwBl: 'Opwekking Bladmuziek', pdf: 'Muziek', eigen: 'Eigen', lists: '📋 Playlists' };
+  const F = { ...BANKS, lists: '📋 Playlists' };
   if (ui.filter === 'opwekking') ui.filter = 'opwBl';
   app.innerHTML = `<header class="top"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><button class="icon" id="impTop" title="Bestanden toevoegen">📂</button></header>
   <div class="toolbar"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst…" value="${esc(ui.q)}">
@@ -1390,7 +1462,7 @@ VIEWS.songs = () => {
     const q = ui.q.toLowerCase().trim();
     if (ui.filter === 'lists') { $('#list').innerHTML = playlistsHtml(q); return; }
     const f = ui.filter;
-    let list = S.songs.filter(s => f === 'alle' || (f === 'pdf' ? s.pdfId : f === 'opwAk' ? isOpw(s) && opwSoort(s) === 'akkoorden' : f === 'opwBl' ? isOpw(s) && opwSoort(s) === 'bladmuziek' : s.source === 'eigen'));
+    let list = S.songs.filter(s => inBank(s, f));
     if (q) list = list.filter(s => (s.title + ' ' + s.artist + ' ' + s.number + ' ' + s.tags + ' ' + s.content).toLowerCase().includes(q));
     list = sortedSongs(list);
     $('#list').innerHTML = list.map(s => `<a class="row" href="#/song/${s.id}"><span class="num ${s.number ? '' : 'empty'}">${esc(s.number)}</span>
