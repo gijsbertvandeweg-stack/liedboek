@@ -1402,7 +1402,7 @@ VIEWS.inbox = async () => {
 VIEWS.song = id => openViewer({ songId: id });
 VIEWS.play = (pid, i) => openViewer({ pid, index: +i || 0 });
 let wakeLock = null;
-async function keepAwake() { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { } }
+async function keepAwake() { try { if (wakeLock && !wakeLock.released) return; wakeLock = await navigator.wakeLock?.request('screen'); } catch { } }
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen?.();
   else document.documentElement.requestFullscreen?.().catch(() => toast('Volledig scherm wordt hier niet ondersteund'));
@@ -1419,9 +1419,15 @@ function openViewer(ctx) {
 
   const hasText = !!(song.content || '').trim();
   const isImg = (song.fileType || '').startsWith('image/');
-  const vs = { steps: item ? (item.transpose || 0) : 0, capo: song.capo || 0, chords: true, mode: song.pdfId && (!hasText || (song.textFromPdf && !(item && item.transpose))) ? 'pdf' : 'text', auto: false, drawing: false };
+  const vs = { steps: item ? (item.transpose || 0) : 0, capo: song.capo || 0, chords: true, mode: 'text', auto: false, drawing: false };
+  // PDF tonen, tenzij getransponeerd of met capo: dan staan de juiste akkoorden alleen in de tekstweergave
+  vs.mode = song.pdfId && (!hasText || (song.textFromPdf && !vs.steps && !vs.capo)) ? 'pdf' : 'text';
   const back = pl ? `#/playlist/${pl.id}` : '#/songs';
-  keepAwake(); cleanup.push(() => { wakeLock?.release?.(); wakeLock = null; });
+  // Scherm aan houden, ook weer na even naar een andere app (dan laat Android het scherm-aan los)
+  keepAwake();
+  const onVis = () => { if (document.visibilityState === 'visible') keepAwake(); };
+  document.addEventListener('visibilitychange', onVis);
+  cleanup.push(() => { document.removeEventListener('visibilitychange', onVis); wakeLock?.release?.(); wakeLock = null; });
   if (Metro.el) Metro.forSong(song);
   cleanup.push(() => { if (Metro.song === song) { Metro.song = null; Metro.update(); } });
 
@@ -1460,7 +1466,7 @@ function openViewer(ctx) {
       ${vs.drawing ? inkBarHtml() : ''}`;
     const on = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
     on('tDown', () => setSteps(vs.steps - 1)); on('tUp', () => setSteps(vs.steps + 1));
-    const cp = $('#capo'); if (cp) cp.onchange = async e => { vs.capo = +e.target.value; song.capo = vs.capo; await saveSong(song); drawAll(); };
+    const cp = $('#capo'); if (cp) cp.onchange = async e => { vs.capo = +e.target.value; song.capo = vs.capo; await saveSong(song); toTextIfChanged(); drawAll(); };
     on('fDown', () => { S.settings.font = Math.max(12, S.settings.font - 2); saveSettings(); });
     on('fUp', () => { S.settings.font = Math.min(48, S.settings.font + 2); saveSettings(); });
     on('chT', () => { vs.chords = !vs.chords; drawAll(); });
@@ -1477,14 +1483,20 @@ function openViewer(ctx) {
       const target = keyAfter(baseKey, vs.steps);
       song.content = transposeText(song.content, vs.steps, useFlat(target, song.content));
       if (song.key) song.key = target;
-      await saveSong(song); toast('Opgeslagen in ' + (target || 'nieuwe toon') + ' ✔'); openViewer(ctx);
+      song.textFromPdf = false; // de tekst staat nu in een andere toon dan de PDF, dus voortaan de tekst tonen
+      await saveSong(song); toast('Opgeslagen in ' + (target || 'nieuwe toon') + ' ✔');
+      route(); // opnieuw openen via route(), zodat de oude toetsen- en scherm-aan-afhandeling eerst wordt opgeruimd
     });
     if (vs.drawing) bindInkBar($('#vbar'), () => ink, drawBar);
+  };
+  // Getransponeerd of capo: de PDF verandert niet mee, dus naar de tekst met de juiste akkoorden
+  const toTextIfChanged = () => {
+    if (vs.mode === 'pdf' && hasText && (vs.steps || vs.capo)) { vs.mode = 'text'; toast('De akkoorden in de nieuwe toon staan in de tekstweergave'); }
   };
   const setSteps = async n => {
     vs.steps = n; if (vs.steps > 6) vs.steps -= 12; if (vs.steps < -6) vs.steps += 12;
     if (item) { item.transpose = vs.steps; await savePlaylist(pl); }
-    drawAll();
+    toTextIfChanged(); drawAll();
   };
   const drawBody = () => {
     const body = $('#body');
@@ -1528,8 +1540,15 @@ function openViewer(ctx) {
     pv.disabled = ctx.index === 0; nx.disabled = ctx.index >= pl.items.length - 1;
     pv.onclick = () => goto(-1); nx.onclick = () => goto(1);
   }
+  // Voetpedaal en toetsen. Alleen in een tekstveld of als er een venster open is doen ze hun gewone werk.
+  // Na een tik op een knop (bijv. ♩ of ⛶) heeft die knop de focus: het pedaal moet dan gewoon blijven werken.
+  const typing = el => !!el?.closest?.('textarea,[contenteditable="true"]') || (el?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(el.type));
+  const PEDAL_KEYS = ['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', ' '];
   const onKey = e => {
-    if (e.target.closest('input,textarea,select,button,.metro') || $('#modalBg')) return;
+    if (!PEDAL_KEYS.includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || $('#modalBg')) return;
+    e.preventDefault();
+    // focus van de knop halen, anders 'drukt' de spatie van het pedaal die knop nog eens in
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 4;
     const atTop = window.scrollY <= 2;
     if (e.key === 'ArrowRight') { goto(1); e.preventDefault(); }
@@ -1562,6 +1581,8 @@ VIEWS.edit = id => {
   const isNew = id === 'new';
   const song = isNew ? newSong() : structuredClone(songById(id) || newSong());
   const keys = ['', ...MAJ_KEYS, ...MIN_KEYS];
+  // Een toonsoort die niet in de lijst staat (bijv. C#, Gb of D#m) erbij zetten, anders gaat hij bij Opslaan verloren
+  if (song.key && !keys.includes(song.key)) keys.splice(1, 0, song.key);
   const isImg = (song.fileType || '').startsWith('image/');
   app.innerHTML = `<header class="top"><a class="icon plain" href="${isNew ? '#/songs' : '#/song/' + song.id}">✕</a><h1>${isNew ? 'Nieuw lied' : 'Bewerken'}</h1><button class="btn" id="save">Opslaan</button></header>
   <div class="wrap">
@@ -1661,7 +1682,8 @@ VIEWS.playlists = () => {
 };
 VIEWS.playlist = id => {
   const pl = S.playlists.find(p => p.id === id); if (!pl) return go('#/playlists');
-  const save = debounce(() => savePlaylist(pl), 400);
+  let removed = false; // na verwijderen niet meer opslaan, anders komt de playlist terug
+  const save = debounce(() => { if (!removed) savePlaylist(pl); }, 400);
   app.innerHTML = `<header class="top"><a class="icon plain" href="#/playlists">←</a><h1>${esc(pl.name)}<small>${esc(niceDate(pl.date))}</small></h1>
     <button class="icon" id="share" title="Delen / kopiëren">⤴︎</button><button class="btn" id="start" ${pl.items.length ? '' : 'disabled'}>▶ Start</button></header>
   <div class="wrap">
@@ -1712,7 +1734,7 @@ VIEWS.playlist = id => {
   $('#dup').onclick = async () => { const c = { ...structuredClone(pl), id: uid(), name: pl.name + ' (kopie)', date: nextSunday(), created: Date.now() }; await savePlaylist(c); go('#/playlist/' + c.id); };
   $('#del').onclick = async () => {
     if (!await confirmBox('Playlist verwijderen?', `“${pl.name}” wordt verwijderd. De liederen zelf blijven bewaard.`, 'Verwijderen')) return;
-    await DB.del('playlists', pl.id); S.playlists = S.playlists.filter(p => p.id !== pl.id); go('#/playlists');
+    removed = true; await DB.del('playlists', pl.id); S.playlists = S.playlists.filter(p => p.id !== pl.id); go('#/playlists');
   };
   draw();
 };
@@ -1734,7 +1756,8 @@ VIEWS.notes = () => {
 VIEWS.note = id => {
   const n = S.notes.find(x => x.id === id); if (!n) return go('#/notes');
   n.ink ||= [];
-  const save = debounce(() => saveNote(n), 400);
+  let removed = false; // na verwijderen niet meer opslaan, anders komt de notitie terug
+  const save = debounce(() => { if (!removed) saveNote(n); }, 400);
   app.innerHTML = `<header class="top"><a class="icon plain" href="#/notes">←</a><h1>Notitie</h1><button class="icon" id="del" title="Verwijderen">🗑</button></header>
   <div class="wrap"><input type="text" id="nt" value="${esc(n.title)}" placeholder="Titel" style="font-size:20px;font-weight:600">
     <div class="grid2"><div><label class="f">Datum</label><input type="date" id="nd" value="${esc(n.date)}"></div>
@@ -1757,8 +1780,8 @@ VIEWS.note = id => {
   ink.setDrawing(true);
   const drawNbar = () => { $('#nbar').innerHTML = inkBarHtml(); bindInkBar($('#nbar'), () => ink, drawNbar); };
   drawNbar();
-  $('#del').onclick = async () => { if (!await confirmBox('Notitie verwijderen?', 'Dit kan niet ongedaan worden gemaakt.', 'Verwijderen')) return; await DB.del('notes', n.id); S.notes = S.notes.filter(x => x.id !== n.id); go('#/notes'); };
-  cleanup.push(() => { ink.destroy(); if (!n.title && !n.text && !n.ink.length && S.notes.includes(n)) { DB.del('notes', n.id); S.notes = S.notes.filter(x => x !== n); } else saveNote(n); });
+  $('#del').onclick = async () => { if (!await confirmBox('Notitie verwijderen?', 'Dit kan niet ongedaan worden gemaakt.', 'Verwijderen')) return; removed = true; await DB.del('notes', n.id); S.notes = S.notes.filter(x => x.id !== n.id); go('#/notes'); };
+  cleanup.push(() => { ink.destroy(); if (removed) return; if (!n.title && !n.text && !n.ink.length && S.notes.includes(n)) { DB.del('notes', n.id); S.notes = S.notes.filter(x => x !== n); } else saveNote(n); });
 };
 
 /* ---------- Akkoordenboek ---------- */
