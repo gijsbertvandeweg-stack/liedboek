@@ -182,19 +182,39 @@ function isoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padS
 function nextSunday() { const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7)); return isoDate(d); }
 function niceDate(iso) { if (!iso) return ''; const d = new Date(iso + 'T12:00'); return isNaN(d) ? iso : d.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); }
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
-// Zonder "accept" toont Android de volledige bestandskiezer, mét Google Drive, Downloads, enz.
-// wait: na het kiezen meteen laten zien dat het bestand nog binnenkomt (Google Drive downloadt eerst)
+// Android-tablet (Chrome op een groot scherm doet zich soms voor als 'Linux'-computer)
+const ANDROID = /Android/i.test(navigator.userAgent) || navigator.userAgentData?.platform === 'Android'
+  || (/Linux/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+// Zonder deze lijst toont Android eerst 'Camera / Foto's en video's'. Met de lijst opent meteen de
+// bestandskiezer (met Google Drive). Door de onbekende extensies blijven ook foto's en alle andere bestanden kiesbaar.
+const FILE_ACCEPT = '.pdf,.zip,.docx,.doc,.txt,.cho,.chordpro,.chopro,.crd,.pro,.onsong,.backup,.json';
+// Laat zien dat een bestand nog binnenkomt (Google Drive downloadt het eerst)
+function fetchingModal() {
+  return modal(`<h2>Bestand ophalen…</h2><p class="muted" style="margin-top:0">Komt het uit Google Drive? Dan wordt het eerst gedownload. Bij een groot bestand kan dat een paar minuten duren. Laat het scherm aan.</p><div class="progbar"><i class="busy"></i></div><div class="actions"><button class="btn sec" data-close>Verbergen</button></div>`);
+}
+async function withFetching(promise) {
+  let shown = null; const t = setTimeout(() => { shown = fetchingModal(); }, 600);
+  try { return await promise; } finally { clearTimeout(t); if (shown && shown.isConnected) closeModal(); }
+}
+// wait: na het kiezen meteen laten zien dat het bestand nog binnenkomt
 function pickFiles(accept = '', multiple = true, wait = false) {
+  // Op Android: rechtstreeks de bestandskiezer van het systeem openen (Bestanden, Google Drive, USB-stick…)
+  if (ANDROID && !accept && window.showOpenFilePicker) {
+    return showOpenFilePicker({ multiple }).then(
+      hs => withFetching(Promise.all(hs.map(h => h.getFile()))),
+      e => { if (e?.name !== 'AbortError') console.warn(e); return e?.name === 'AbortError' ? [] : pickInput(FILE_ACCEPT, multiple, wait); });
+  }
+  return pickInput(accept || (ANDROID ? FILE_ACCEPT : ''), multiple, wait);
+}
+function pickInput(accept, multiple, wait, folder = false) {
   return new Promise(res => {
-    const old = $('#filePick'); const inp = old.cloneNode(); old.replaceWith(inp);
-    if (accept) inp.accept = accept; inp.multiple = multiple;
+    // telkens een nieuw, leeg invoerveld, zodat er niets van de vorige keer blijft hangen
+    const inp = document.createElement('input'); inp.type = 'file'; inp.id = 'filePick'; inp.hidden = true; $('#filePick').replaceWith(inp);
+    if (accept) inp.accept = accept; inp.multiple = multiple; if (folder) inp.webkitdirectory = true;
     let done = false, shown = null;
     const onVis = () => {
       if (document.visibilityState !== 'visible' || done || shown) return;
-      setTimeout(() => {
-        if (done || shown) return;
-        shown = modal(`<h2>Bestand ophalen…</h2><p class="muted" style="margin-top:0">Komt het uit Google Drive? Dan wordt het eerst gedownload. Bij een groot bestand kan dat een paar minuten duren. Laat het scherm aan.</p><div class="progbar"><i class="busy"></i></div><div class="actions"><button class="btn sec" data-close>Verbergen</button></div>`);
-      }, 600);
+      setTimeout(() => { if (!done && !shown) shown = fetchingModal(); }, 600);
     };
     const finish = files => {
       if (done) return; done = true; document.removeEventListener('visibilitychange', onVis);
@@ -207,6 +227,31 @@ function pickFiles(accept = '', multiple = true, wait = false) {
   });
 }
 async function pickBackup() { const [f] = await pickFiles('', false, true); if (f) importBackupFile(f); }
+// Een hele map in één keer: alle bestanden, ook uit submappen. Een submap wordt een label (bijv. "kerst").
+async function pickFolder() {
+  let files = [];
+  if (ANDROID && window.showDirectoryPicker) { // Android: de mapkiezer van het systeem
+    let dir;
+    try { dir = await showDirectoryPicker(); }
+    catch (e) { if (e?.name !== 'AbortError') { console.warn(e); toast('Deze map kan niet gekozen worden', 3500); } return; }
+    const m = modal('<h2>Map lezen…</h2><p class="muted" style="margin-top:0" id="dirProg">Even geduld.</p>'); m.dataset.lock = '1';
+    const walk = async (d, path) => {
+      if (path.length > 8) return;
+      for await (const h of d.values()) {
+        if (h.name.startsWith('.')) continue;
+        if (h.kind === 'directory') await walk(h, [...path, h.name]);
+        else { try { const f = await h.getFile(); f._dir = path; files.push(f); const p = $('#dirProg'); if (p) p.textContent = files.length + ' bestanden gevonden…'; } catch (e) { console.warn(e); } }
+      }
+    };
+    try { await walk(dir, []); } catch (e) { console.warn(e); }
+    closeModal();
+  } else {
+    // Computer: de gewone mapkiezer. Een tablet zonder mapkiezer krijgt de bestandskiezer (daar kun je alles selecteren).
+    files = (await pickInput(ANDROID ? FILE_ACCEPT : '', true, false, !ANDROID)).map(f => { f._dir = (f.webkitRelativePath || '').split('/').slice(1, -1); return f; });
+  }
+  if (!files.length) return toast('Er staan geen bestanden in deze map', 3500);
+  importDialog(files);
+}
 function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Kon ' + src + ' niet laden')); document.head.appendChild(s); }); }
 
 /* =========================================================
@@ -1031,7 +1076,7 @@ async function importDialog(list) {
       else items.push(...zipItems(z));
     } catch (e) { console.warn(e); bad.push(f.name); }
   }
-  for (const f of files) if (fileKind(f) !== 'zip') items.push({ name: f.name, kind: fileKind(f), tag: '', load: async () => f });
+  for (const f of files) if (fileKind(f) !== 'zip') items.push({ name: f.name, kind: fileKind(f), tag: (f._dir?.[f._dir.length - 1] || '').toLowerCase(), load: async () => f });
   const use = items.filter(it => IMPORT_KINDS.includes(it.kind) && !isJunkName(it.name));
   const skipNames = [...items.filter(it => !use.includes(it)).map(it => it.name + ' (geen bladmuziek)'), ...bad.map(n => n + ' (kon niet geopend worden)')], skip = skipNames.length;
   const kinds = {}; use.forEach(it => { kinds[it.kind] = (kinds[it.kind] || 0) + 1; });
@@ -1228,13 +1273,14 @@ async function pickAndImport() { const files = await pickFiles(''); if (files.le
 function addMenu() {
   const m = modal(`<h2>Lied toevoegen</h2>
     <button class="btn sec block" data-a="files">📂 Bestanden kiezen<br><small style="font-weight:400">PDF, Word, foto, ChordPro, zip of OnSong-backup – van je tablet, Google Drive of een USB-stick</small></button>
+    <button class="btn sec block" data-a="folder">🗂 Hele map kiezen<br><small style="font-weight:400">Alle muziek uit een map in één keer, ook uit submappen</small></button>
     <button class="btn sec block" data-a="paste">📋 Tekst met akkoorden plakken</button>
     <button class="btn sec block" data-a="new">✏️ Nieuw lied typen</button>
     <p class="muted" style="font-size:13px">Tip: in de Google Drive-app kun je bij een bestand ook kiezen voor <b>⋮ → Een kopie sturen → Liedboek</b> (als de app geïnstalleerd is).</p>
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
   $$('[data-a]', m).forEach(b => b.onclick = () => {
     const a = b.dataset.a; closeModal();
-    if (a === 'new') go('#/edit/new'); else if (a === 'paste') pasteDialog(); else pickAndImport();
+    if (a === 'new') go('#/edit/new'); else if (a === 'paste') pasteDialog(); else if (a === 'folder') pickFolder(); else pickAndImport();
   });
 }
 
@@ -1315,7 +1361,7 @@ function sortedSongs(list) {
   });
 }
 VIEWS.songs = () => {
-  const F = { alle: 'Alle', opwekking: 'Opwekking', pdf: 'Met bestand', eigen: 'Eigen' };
+  const F = { alle: 'Alle', opwekking: 'Opwekking', pdf: 'Muziek', eigen: 'Eigen', lists: '📋 Playlists' };
   app.innerHTML = `<header class="top"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom">♩</button><button class="icon" id="impTop" title="Bestanden toevoegen">📂</button></header>
   <div class="toolbar"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst…" value="${esc(ui.q)}">
   <div class="chips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}
@@ -1325,9 +1371,11 @@ VIEWS.songs = () => {
     <div class="row-actions"><button class="btn" id="hintGo">📥 Ophalen</button><button class="btn sec" id="hintNo">Niet nodig</button></div></div></div>`}
   <div id="list" class="list"></div><button class="fab" id="fab" aria-label="Lied toevoegen">＋</button>`;
   $('#sort').value = ui.sort;
+  if (ui.filter === 'lists') { $('#sort').hidden = true; $('#q').placeholder = 'Zoek een playlist…'; }
   if ($('#getHint')) { $('#hintGo').onclick = pickBackup; $('#hintNo').onclick = () => { localStorage.setItem('liedboek-ophalen', 'nee'); $('#getHint').parentNode.remove(); }; }
   const draw = () => {
     const q = ui.q.toLowerCase().trim();
+    if (ui.filter === 'lists') { $('#list').innerHTML = playlistsHtml(q); return; }
     let list = S.songs.filter(s => ui.filter === 'alle' || (ui.filter === 'pdf' ? s.pdfId : ui.filter === 'opwekking' ? (s.source === 'opwekking' || s.number) : s.source === 'eigen'));
     if (q) list = list.filter(s => (s.title + ' ' + s.artist + ' ' + s.number + ' ' + s.tags + ' ' + s.content).toLowerCase().includes(q));
     list = sortedSongs(list);
@@ -1339,7 +1387,7 @@ VIEWS.songs = () => {
   $('#q').oninput = e => { ui.q = e.target.value; draw(); };
   $$('[data-f]').forEach(b => b.onclick = () => { ui.filter = b.dataset.f; VIEWS.songs(); });
   $('#sort').onchange = e => { ui.sort = e.target.value; draw(); };
-  $('#fab').onclick = addMenu; $('#impTop').onclick = pickAndImport; $('#metroTop').onclick = () => Metro.open(null);
+  $('#fab').onclick = ui.filter === 'lists' ? newPlaylistDialog : addMenu; $('#impTop').onclick = pickAndImport; $('#metroTop').onclick = () => Metro.open(null);
   draw();
 };
 VIEWS.inbox = async () => {
@@ -1589,24 +1637,27 @@ Opmerking: {c: 2x spelen}</div>
 };
 
 /* ---------- Playlists ---------- */
-VIEWS.playlists = () => {
+// Overzicht van playlists: komend bovenaan, daarna eerder (ook gebruikt bij Liederen → Playlists)
+function playlistsHtml(q = '') {
   const today = isoDate(new Date());
-  const list = [...S.playlists].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const list = [...S.playlists].filter(p => !q || (p.name + ' ' + niceDate(p.date)).toLowerCase().includes(q)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const upcoming = list.filter(p => (p.date || '') >= today).reverse(), past = list.filter(p => (p.date || '') < today);
   const row = p => `<a class="row" href="#/playlist/${p.id}"><span class="num" style="min-width:58px">${p.date ? new Date(p.date + 'T12:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : '—'}</span>
     <div class="main"><div class="t">${esc(p.name)}</div><div class="s">${esc(niceDate(p.date))} · ${p.items.filter(i => i.type !== 'note').length} liederen</div></div></a>`;
-  app.innerHTML = `<header class="top"><h1>Playlists</h1></header><div class="list" style="padding-top:12px">
-    ${upcoming.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Komend</h3>${upcoming.map(row).join('')}` : ''}
+  return `${upcoming.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Komend</h3>${upcoming.map(row).join('')}` : ''}
     ${past.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Eerder</h3>${past.map(row).join('')}` : ''}
-    ${list.length ? '' : '<div class="empty-state">Nog geen playlists.<br>Tik op <b>＋</b> om er een te maken.</div>'}
-  </div><button class="fab" id="fab">＋</button>`;
-  $('#fab').onclick = () => {
-    const m = modal(`<h2>Nieuwe playlist</h2><label class="f">Naam</label><input type="text" id="pn" value="Zondagochtend">
-      <label class="f">Datum</label><input type="date" id="pd" value="${nextSunday()}">
-      <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="pOk">Maken</button></div>`);
-    $('#pn', m).select();
-    $('#pOk', m).onclick = async () => { const p = { id: uid(), name: $('#pn', m).value.trim() || 'Playlist', date: $('#pd', m).value, items: [], notes: '', created: Date.now() }; await savePlaylist(p); closeModal(); go('#/playlist/' + p.id); };
-  };
+    ${list.length ? '' : `<div class="empty-state">${S.playlists.length ? 'Niets gevonden.' : 'Nog geen playlists.<br>Tik op <b>＋</b> om er een te maken.'}</div>`}`;
+}
+function newPlaylistDialog() {
+  const m = modal(`<h2>Nieuwe playlist</h2><label class="f">Naam</label><input type="text" id="pn" value="Zondagochtend">
+    <label class="f">Datum</label><input type="date" id="pd" value="${nextSunday()}">
+    <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="pOk">Maken</button></div>`);
+  $('#pn', m).select();
+  $('#pOk', m).onclick = async () => { const p = { id: uid(), name: $('#pn', m).value.trim() || 'Playlist', date: $('#pd', m).value, items: [], notes: '', created: Date.now() }; await savePlaylist(p); closeModal(); go('#/playlist/' + p.id); };
+}
+VIEWS.playlists = () => {
+  app.innerHTML = `<header class="top"><h1>Playlists</h1></header><div class="list" style="padding-top:12px">${playlistsHtml()}</div><button class="fab" id="fab">＋</button>`;
+  $('#fab').onclick = newPlaylistDialog;
 };
 VIEWS.playlist = id => {
   const pl = S.playlists.find(p => p.id === id); if (!pl) return go('#/playlists');
@@ -1886,9 +1937,11 @@ VIEWS.more = async () => {
     </div>
     <div class="card"><h3>➕ Liederen toevoegen</h3>
       <button class="btn block" id="iFiles">📂 Bestanden kiezen (PDF, Word, foto, ChordPro, zip)</button>
+      <button class="btn sec block" id="iFolder">🗂 Hele map kiezen (alle muziek uit een map)</button>
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button>
-      <p class="muted" style="font-size:13px;margin-bottom:0">De bestandskiezer van je tablet toont ook <b>Google Drive</b> (tik op ☰ links bovenin). Of open de Drive-app en kies bij een bestand <b>⋮ → Een kopie sturen → Liedboek</b>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p>
-      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van OnSong overstappen?</b> Maak in OnSong een backup (bijv. naar Google Drive) en kies dat <b>.backup</b>-bestand hier. Je liederen en sets komen er dan in. <b>Een hele map?</b> Pak hem in als zip (op de Mac: rechtsklik → Comprimeer) en kies het zip-bestand. Bestanden die er al in staan worden overgeslagen.</p></div>
+      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Uit Google Drive:</b> tik op <b>Bestanden kiezen</b> en dan op <b>☰</b> (links bovenin) → <b>Google Drive</b>. <b>Een hele map uit Drive?</b> Open die map, tik op <b>⋮ → Alles selecteren</b> en daarna op <b>Selecteren</b>. Zo komen alle liederen in één keer onder <b>Muziek</b>.</p>
+      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Hele map kiezen</b> is voor een map op je tablet of een USB-stick. Submappen worden labels, bijv. <i>kerst</i>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p>
+      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van OnSong overstappen?</b> Maak in OnSong een backup (bijv. naar Google Drive) en kies dat <b>.backup</b>-bestand hier. Je liederen en sets komen er dan in. Bestanden die er al in staan worden overgeslagen.</p></div>
     <div class="card"><h3>🎸 Gereedschap</h3>
       <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords">🎸 Akkoordenboek</a><button class="btn sec" id="metro">♩ Metronoom</button></div></div>
     <div class="card"><h3>🎶 Over de koppeling met Opwekking</h3>
@@ -1916,7 +1969,7 @@ VIEWS.more = async () => {
       <li>In een playlist onthoudt elk lied zijn eigen toonsoort.</li></ul>
       <p class="muted" style="font-size:12px;margin-bottom:0">Akkoordgrepen: chords-db (MIT-licentie). PDF-weergave: pdf.js (Apache-licentie).</p></div>
   </div>`;
-  $('#iFiles').onclick = pickAndImport; $('#iPaste').onclick = () => pasteDialog();
+  $('#iFiles').onclick = pickAndImport; $('#iFolder').onclick = pickFolder; $('#iPaste').onclick = () => pasteDialog();
   $('#metro').onclick = () => Metro.open(null);
   const ib = $('#install'); if (ib) ib.onclick = async () => { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome === 'accepted') toast('Geïnstalleerd ✔'); VIEWS.more(); };
   $('#sTheme').value = st.theme; $('#sAcc').value = st.accidentals; $('#sFinger').value = st.finger;
