@@ -122,6 +122,7 @@ nav.tabs a{flex:1;max-width:180px;display:flex;flex-direction:column;align-items
 nav.tabs a svg{width:27px;height:27px;stroke-width:1.7;transition:transform .15s}
 nav.tabs a:active svg{transform:scale(.88);transition:none}
 nav.tabs a.on{color:var(--accent)}
+nav.tabs a:focus:not(:focus-visible){outline:none}
 nav.tabs a.on svg{stroke-width:2.1}
 body.full nav.tabs{display:none}
 /* sheets en vensters */
@@ -381,7 +382,15 @@ function toast(msg, ms = 2400) { const t = document.createElement('div'); t.clas
 function isoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 function nextSunday() { const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7)); return isoDate(d); }
 function niceDate(iso) { if (!iso) return ''; const d = new Date(iso + 'T12:00'); return isNaN(d) ? iso : d.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); }
-function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+// Uitgesteld opslaan. Gaat de app dicht of naar de achtergrond, dan wordt wat nog wacht meteen bewaard.
+const PENDING = new Set();
+function debounce(fn, ms) {
+  let t, args; const run = () => { clearTimeout(t); t = null; PENDING.delete(run); fn(...args); };
+  return (...a) => { args = a; clearTimeout(t); t = setTimeout(run, ms); PENDING.add(run); };
+}
+const flushPending = () => [...PENDING].forEach(r => { try { r(); } catch (e) { console.warn(e); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPending(); });
+window.addEventListener('pagehide', flushPending);
 // Android-tablet (Chrome op een groot scherm doet zich soms voor als 'Linux'-computer)
 const ANDROID = /Android/i.test(navigator.userAgent) || navigator.userAgentData?.platform === 'Android'
   || (/Linux/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -469,16 +478,31 @@ const DB = {
     return new Promise((res, rej) => {
       const r = indexedDB.open('liedboek', 1);
       r.onupgradeneeded = () => { const d = r.result; ['songs', 'playlists', 'notes', 'files'].forEach(s => d.objectStoreNames.contains(s) || d.createObjectStore(s, { keyPath: 'id' })); };
-      r.onsuccess = () => { this.db = r.result; res(); };
+      r.onsuccess = () => {
+        const db = r.result; this.db = db;
+        // De browser kan de verbinding sluiten (bijv. na lang in de achtergrond): dan bij de volgende keer opnieuw openen
+        db.onclose = () => { if (this.db === db) this.db = null; };
+        db.onversionchange = () => { db.close(); if (this.db === db) this.db = null; };
+        res();
+      };
       r.onerror = () => rej(r.error);
+      r.onblocked = () => rej(new Error('De opslag is in gebruik door een ander venster van Liedboek. Sluit dat venster en probeer opnieuw.'));
     });
   },
-  tx(store, mode, fn) {
-    return new Promise((res, rej) => {
-      const t = this.db.transaction(store, mode); const out = fn(t.objectStore(store));
-      t.oncomplete = () => res(out instanceof IDBRequest ? out.result : out);
-      t.onerror = () => rej(t.error);
-    });
+  async tx(store, mode, fn, again = true) {
+    if (!this.db) await this.open();
+    try {
+      return await new Promise((res, rej) => {
+        const t = this.db.transaction(store, mode); const out = fn(t.objectStore(store));
+        t.oncomplete = () => res(out instanceof IDBRequest ? out.result : out);
+        t.onerror = e => rej(t.error || e.target?.error || new Error('Opslaan is mislukt'));
+        // Bij een volle opslag breekt de browser de opdracht af: dan een duidelijke fout in plaats van eeuwig wachten
+        t.onabort = () => rej(t.error?.name === 'QuotaExceededError' ? new Error('De opslag op dit apparaat is vol. Maak ruimte vrij of verwijder grote PDF\'s.') : (t.error || new Error('Opslaan is afgebroken')));
+      });
+    } catch (e) {
+      if (again && e?.name === 'InvalidStateError') { this.db = null; return this.tx(store, mode, fn, false); } // verbinding was gesloten
+      throw e;
+    }
   },
   all(s) { return this.tx(s, 'readonly', st => st.getAll()); },
   get(s, id) { return this.tx(s, 'readonly', st => st.get(id)); },
@@ -486,6 +510,26 @@ const DB = {
   del(s, id) { return this.tx(s, 'readwrite', st => st.delete(id)); },
 };
 const S = { songs: [], playlists: [], notes: [], settings: {} };
+// Kapotte of halve gegevens (bijv. uit een oude of vreemde backup) netjes maken, zodat geen enkel scherm erover struikelt
+const str = v => v == null ? '' : String(v);
+const NORM = {
+  songs(x) {
+    for (const k of ['title', 'artist', 'number', 'key', 'tempo', 'time', 'tags', 'content', 'notes', 'fileType']) x[k] = str(x[k]);
+    if (!x.ink || typeof x.ink !== 'object' || Array.isArray(x.ink)) x.ink = {};
+    for (const k of Object.keys(x.ink)) if (!Array.isArray(x.ink[k])) x.ink[k] = [];
+    x.capo = Math.max(0, Math.min(11, parseInt(x.capo) || 0));
+    if (x.pages && !(Array.isArray(x.pages) && x.pages.length === 2 && x.pages.every(n => Number.isFinite(+n)))) delete x.pages;
+    return x;
+  },
+  playlists(x) {
+    x.name = str(x.name) || 'Playlist'; x.date = /^\d{4}-\d{2}-\d{2}$/.test(str(x.date)) ? str(x.date) : ''; x.notes = str(x.notes);
+    x.items = (Array.isArray(x.items) ? x.items : []).filter(i => i && typeof i === 'object' && (i.type === 'note' || i.songId))
+      .map(i => i.type === 'note' ? { ...i, text: str(i.text) } : { ...i, type: 'song', transpose: parseInt(i.transpose) || 0 });
+    return x;
+  },
+  notes(x) { x.title = str(x.title); x.text = str(x.text); x.date = str(x.date); x.playlistId = str(x.playlistId); if (!Array.isArray(x.ink)) x.ink = []; x.updated ||= x.created || 0; return x; },
+};
+const okRec = x => x && typeof x === 'object' && x.id != null;
 const ui = { q: '', filter: 'alle', sort: 'titel', nq: '' };
 const DEFAULT_SETTINGS = { theme: 'auto', accidentals: 'auto', font: Math.min(screen.width, screen.height) <= 600 ? 18 : 20, speed: 3, finger: 'auto', metroVol: 0.7, zang: false, ink: { tool: 'pen', color: 0, size: 1 } };
 function loadSettings() {
@@ -493,16 +537,16 @@ function loadSettings() {
   S.settings = { ...DEFAULT_SETTINGS, ...saved, ink: { ...DEFAULT_SETTINGS.ink, ...(saved.ink || {}) } };
   applyTheme();
 }
-function saveSettings() { localStorage.setItem('liedboek-settings', JSON.stringify(S.settings)); applyTheme(); }
+function saveSettings() { try { localStorage.setItem('liedboek-settings', JSON.stringify(S.settings)); } catch (e) { console.warn(e); } applyTheme(); }
 function applyTheme() {
   const t = S.settings.theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : S.settings.theme;
   document.documentElement.dataset.theme = t;
   document.documentElement.style.setProperty('--font', S.settings.font + 'px');
   const mc = $('meta[name=theme-color]'); if (mc) mc.content = t === 'dark' ? '#000000' : '#f2f2f7';
 }
-async function saveSong(s) { s.updated = Date.now(); await DB.put('songs', s); const i = S.songs.findIndex(x => x.id === s.id); i < 0 ? S.songs.push(s) : (S.songs[i] = s); }
-async function savePlaylist(p) { p.updated = Date.now(); await DB.put('playlists', p); const i = S.playlists.findIndex(x => x.id === p.id); i < 0 ? S.playlists.push(p) : (S.playlists[i] = p); }
-async function saveNote(n) { n.updated = Date.now(); await DB.put('notes', n); const i = S.notes.findIndex(x => x.id === n.id); i < 0 ? S.notes.push(n) : (S.notes[i] = n); }
+async function saveSong(s) { NORM.songs(s); s.updated = Date.now(); await DB.put('songs', s); const i = S.songs.findIndex(x => x.id === s.id); i < 0 ? S.songs.push(s) : (S.songs[i] = s); }
+async function savePlaylist(p) { NORM.playlists(p); p.updated = Date.now(); await DB.put('playlists', p); const i = S.playlists.findIndex(x => x.id === p.id); i < 0 ? S.playlists.push(p) : (S.playlists[i] = p); }
+async function saveNote(n) { NORM.notes(n); n.updated = Date.now(); await DB.put('notes', n); const i = S.notes.findIndex(x => x.id === n.id); i < 0 ? S.notes.push(n) : (S.notes[i] = n); }
 const songById = id => S.songs.find(s => s.id === id);
 // Opwekking-liederen zijn bladmuziek of akkoorden. Zonder keuze (alle oude liederen) is het bladmuziek.
 const isOpw = s => s.source === 'opwekking' || !!s.number;
@@ -1805,6 +1849,7 @@ function songPicker(onPick) {
 const VIEWS = {};
 let cleanup = [];
 function route() {
+  flushPending();
   cleanup.forEach(f => { try { f(); } catch { } }); cleanup = [];
   closeModal();
   const [view, ...args] = (location.hash.slice(2) || 'songs').split('/');
@@ -1813,8 +1858,27 @@ function route() {
   const tab = { playlist: 'playlists', note: 'notes', chords: 'more', inbox: 'songs', split: 'songs', dubbel: 'more' }[view] || view;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
   window.scrollTo(0, 0);
-  fn(...args.map(decodeURIComponent));
+  let a; try { a = args.map(decodeURIComponent); } catch { a = args; }
+  try { Promise.resolve(fn(...a)).catch(e => viewError(e, view)); } catch (e) { viewError(e, view); }
 }
+// Dit scherm lukte niet: zeg dat rustig en bied een weg terug. De gegevens zelf zijn niet aangeraakt.
+function viewError(e, view) {
+  console.error(e);
+  app.innerHTML = `<header class="top"><a class="icon plain" href="#/songs" aria-label="Terug">${ico('back')}</a><h1>Er ging iets mis</h1></header>
+    <div class="wrap"><div class="card"><p style="margin-top:0">Dit scherm kon niet goed geopend worden. <b>Je liederen, playlists en notities zijn veilig</b>, er is niets verwijderd.</p>
+    <p class="muted" style="font-size:13px">Technisch: ${esc(e?.message || e)}</p>
+    <div class="row-actions"><a class="btn" href="#/songs">Naar Liederen</a><button class="btn sec" onclick="location.reload()">Opnieuw laden</button></div></div></div>`;
+  document.body.classList.remove('full');
+}
+let lastErrToast = 0;
+function softError(e) { // fout buiten een scherm om: alleen een korte melding, niet vaker dan eens per 10 seconden
+  console.error(e); const m = e?.message || String(e || '');
+  if (!m || /ResizeObserver|AbortError|The user aborted|Script error/i.test(m)) return;
+  if (Date.now() - lastErrToast < 10000) return; lastErrToast = Date.now();
+  toast(/opslag|vol|quota/i.test(m) ? m : 'Er ging iets mis: ' + m + '. Je gegevens zijn veilig.', 5000);
+}
+window.addEventListener('error', e => softError(e.error || e.message));
+window.addEventListener('unhandledrejection', e => softError(e.reason));
 
 /* ---------- Liederen ---------- */
 function sortedSongs(list) {
@@ -1873,12 +1937,14 @@ function swipeList(list, onDelete, after) {
 VIEWS.songs = () => {
   const F = { ...BANKS, lists: 'Playlists' };
   ui.filter = OLD_BANK[ui.filter] || ui.filter; if (!F[ui.filter]) ui.filter = 'alle';
-  app.innerHTML = `<header class="top root"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><button class="icon" id="impTop" title="Bestanden toevoegen" aria-label="Bestanden toevoegen">${ico('import')}</button><button class="icon" id="fab" title="${ui.filter === 'lists' ? 'Nieuwe playlist' : 'Lied toevoegen'}" aria-label="Toevoegen">${ico('plus')}</button></header>
+  app.innerHTML = `<header class="top root"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><a class="icon" id="chordTop" href="#/chords" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek">${ico('grips')}</a><button class="icon" id="impTop" title="Bestanden toevoegen" aria-label="Bestanden toevoegen">${ico('import')}</button><button class="icon" id="fab" title="${ui.filter === 'lists' ? 'Nieuwe playlist' : 'Lied toevoegen'}" aria-label="Toevoegen">${ico('plus')}</button></header>
   <div class="toolbar"><div class="srow"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst" value="${esc(ui.q)}">
   <select id="sort" aria-label="Sorteren"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option></select></div>
   <div class="chips scroll" id="fchips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}</div></div>
+  ${backupDue() ? `<div class="toolbar" id="bkHint" style="padding-top:0"><div class="card hint" style="margin:0"><b>Tijd voor een backup</b><p style="margin:4px 0 10px;font-size:15px">${lastBackup() ? 'Je laatste backup is van ' + new Date(lastBackup()).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' }) + '.' : 'Je hebt nog geen backup gemaakt.'} Alles staat alleen op dit apparaat. Gaat het stuk of kwijt, dan zet je met een backup alles zo terug.</p><div class="row-actions" style="margin-top:0"><button class="btn" id="bkNow">Backup maken</button><button class="btn sec" id="bkLater">Later</button></div></div></div>` : ''}
   <div id="list" class="list"></div>`;
   $('#sort').value = ui.sort;
+  if ($('#bkHint')) { $('#bkNow').onclick = async () => { await exportBackup(); if (!backupDue()) $('#bkHint')?.remove(); }; $('#bkLater').onclick = () => { try { localStorage.setItem('liedboek-backup-later', Date.now()); } catch { } $('#bkHint').remove(); }; }
   { const fc = $('#fchips'), on = $('.chip.on', fc); fc.scrollLeft = ui.chipX || 0; if (on && (on.offsetLeft + on.offsetWidth > fc.scrollLeft + fc.clientWidth || on.offsetLeft < fc.scrollLeft)) fc.scrollLeft = on.offsetLeft - 16; }
   if (ui.filter === 'lists') { $('#sort').hidden = true; $('#q').placeholder = 'Zoek een playlist…'; }
   let swipe = null;
@@ -2433,7 +2499,7 @@ VIEWS.playlists = () => {
 /* ---------- Playlist delen: WhatsApp, e-mail, kopiëren, of met bladmuziek ---------- */
 function playlistText(pl) {
   let n = 0;
-  const lines = pl.items.map(it => {
+  const lines = pl.items.filter(Boolean).map(it => {
     if (it.type === 'note') return `   (${(it.text || '').split('\n')[0]})`;
     const s = songById(it.songId), k = s ? songKey(s) : '';
     if (s && mapOf(s) === 'afspraken') return `   (${s.title})`; // bijv. de liturgie bovenaan
@@ -2596,10 +2662,12 @@ VIEWS.note = id => {
 };
 
 /* ---------- Akkoordenboek ---------- */
+const CHORD_BACK = { v: '#/more' }; // terug naar waar je vandaan kwam (Liederen of Meer)
+window.addEventListener('hashchange', e => { if (/#\/chords/.test(location.hash)) { const from = (e.oldURL.split('#')[1] || ''); if (/^\/(songs|more)/.test(from)) CHORD_BACK.v = '#' + from.split('/').slice(0, 2).join('/'); } }, true);
 VIEWS.chords = async (start = 'G') => {
   const ROOTS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
   const TYPES = [['', 'majeur'], ['m', 'mineur'], ['7', '7'], ['m7', 'm7'], ['maj7', 'maj7'], ['sus2', 'sus2 (2)'], ['sus4', 'sus4'], ['add9', 'add9'], ['7sus4', '7sus4'], ['6', '6'], ['m6', 'm6'], ['9', '9'], ['dim', 'dim'], ['aug', 'aug'], ['m7b5', 'm7b5']];
-  app.innerHTML = `<header class="top"><a class="icon plain" href="#/more" aria-label="Terug">${ico('back')}</a><h1>Akkoordenboek<small>Zes posities per akkoord, van laag naar hoog</small></h1></header>
+  app.innerHTML = `<header class="top"><a class="icon plain" href="${CHORD_BACK.v}" aria-label="Terug">${ico('back')}</a><h1>Akkoordenboek<small>Zes posities per akkoord, van laag naar hoog</small></h1></header>
     <div class="wrap"><input type="text" id="cq" placeholder="Typ een akkoord, bijv. G, Am7, D/F#" value="${esc(start)}">
     <div class="chips" id="croots" style="margin:10px 0"></div><div class="chips" id="ctypes"></div><div id="cres" style="margin-top:14px"></div></div>`;
   await loadChords();
@@ -2617,6 +2685,7 @@ VIEWS.chords = async (start = 'G') => {
     if (r) bindPlay($('#cres'), r.positions);
   };
   $('#cq').oninput = draw; draw();
+  if (CHORD_BACK.v === '#/songs') { const q = $('#cq'); q.focus(); q.select(); } // via de knop bij Liederen: meteen typen
 };
 
 /* ---------- Dubbele liederen: zoeken, en zelf kiezen wat je houdt (er gebeurt nooit iets vanzelf) ---------- */
@@ -2998,6 +3067,8 @@ async function exportBackup() {
   closeModal();
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `liedboek-backup-${isoDate(new Date())}.zip`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 600000);
+  try { localStorage.setItem('liedboek-lastbackup', Date.now()); } catch { }
+  askPersist();
   toast(`Backup gemaakt (${Math.max(1, Math.round(blob.size / 1048576))} MB) – hij staat in je Downloads ✔`, 4000);
 }
 async function importBackupFile(f) {
@@ -3027,7 +3098,7 @@ async function restoreData(d, readFile) {
   await keepAwake();
   const fileOf = new Map((d.files || []).map(x => [x.id, x])), idMap = {}, R = { songs: 0, dup: 0, lists: 0, notes: 0, fail: [] }, filesDone = new Set();
   const newer = (a, b) => (a.updated || a.created || 0) > (b.updated || b.created || 0);
-  const put = async (store, arr, x) => { await DB.put(store, x); const i = arr.findIndex(y => y.id === x.id); i < 0 ? arr.push(x) : (arr[i] = x); };
+  const put = async (store, arr, x) => { if (!okRec(x)) return; NORM[store](x); await DB.put(store, x); const i = arr.findIndex(y => y.id === x.id); i < 0 ? arr.push(x) : (arr[i] = x); };
   try {
     const hashes = await hashIndex(setProg);
     for (let i = 0; i < songs.length; i++) {
@@ -3147,8 +3218,8 @@ VIEWS.more = async () => {
   $('#sFont').oninput = e => { st.font = +e.target.value; $('#fv').textContent = st.font + 'px'; saveSettings(); };
   $('#bExp').onclick = exportBackup; $('#bImp').onclick = pickBackup;
   const dn = findDuplicates().length; if (dn) $('#dupN').textContent = `${dn} ${dn === 1 ? 'groep lijkt' : 'groepen lijken'} dubbel`;
-  let usage = ''; try { const e = await navigator.storage?.estimate?.(); if (e) usage = ` · ${(e.usage / 1048576).toFixed(1)} MB gebruikt`; } catch { }
-  const s = $('#stats'); if (s) s.textContent = `${S.songs.length} liederen · ${S.playlists.length} playlists · ${S.notes.length} notities${usage}`;
+  let usage = '', safe = null; try { const e = await navigator.storage?.estimate?.(); if (e) usage = ` · ${(e.usage / 1048576).toFixed(1)} MB gebruikt`; safe = await navigator.storage?.persisted?.(); } catch { }
+  const s = $('#stats'); if (s) s.innerHTML = `${S.songs.length} liederen · ${S.playlists.length} playlists · ${S.notes.length} notities${usage}<br>Laatste backup: <b>${lastBackup() ? new Date(lastBackup()).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' }) : 'nog nooit'}</b>${safe === true ? '<br>✔ Opslag beschermd: de browser ruimt je liederen niet zelf op.' : safe === false ? '<br>De browser heeft de opslag nog niet beschermd. Installeer Liedboek als app (zie boven) en maak regelmatig een backup.' : ''}`;
 };
 
 /* =========================================================
@@ -3165,8 +3236,18 @@ G          D             Em        C
 Tik op het plusje en alles schuift mee,
 G           D            C       G
 van G naar A, of zelfs naar Bes, oké!`;
+// Vraag de browser om de opslag nooit zelf op te ruimen (bijv. als het apparaat vol raakt)
+async function askPersist() { try { if (navigator.storage?.persisted && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch { } }
+// Backup-herinnering: zijn er veranderingen en is de laatste backup ouder dan 2 weken (of nooit gemaakt)?
+const lastBackup = () => +localStorage.getItem('liedboek-lastbackup') || 0;
+function backupDue() {
+  const last = lastBackup(), snooze = +localStorage.getItem('liedboek-backup-later') || 0, DAY = 864e5;
+  const changed = Math.max(0, ...S.songs.map(x => x.updated || x.created || 0), ...S.playlists.map(x => x.updated || 0), ...S.notes.map(x => x.updated || 0));
+  const real = S.songs.filter(x => x.tags !== 'voorbeeld').length;
+  return real >= 3 && changed > last && Date.now() - last > 14 * DAY && Date.now() - snooze > 7 * DAY;
+}
 async function loadAll() {
-  [S.songs, S.playlists, S.notes] = await Promise.all(['songs', 'playlists', 'notes'].map(s => DB.all(s)));
+  [S.songs, S.playlists, S.notes] = await Promise.all(['songs', 'playlists', 'notes'].map(async s => (await DB.all(s)).filter(okRec).map(x => NORM[s](x))));
 }
 function setupDrop() {
   let depth = 0, zone = null;
@@ -3179,13 +3260,16 @@ function setupDrop() {
 (async () => {
   loadSettings();
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
-  try { await DB.open(); } catch (e) { app.innerHTML = `<div class="pad err">Opslag niet beschikbaar: ${esc(e.message)}</div>`; return; }
-  await loadAll();
+  try { await DB.open(); await loadAll(); } catch (e) {
+    console.error(e);
+    app.innerHTML = `<div class="wrap"><div class="card"><h3>Liedboek kon de opslag niet openen</h3><p>${esc(e.message || e)}</p><p class="muted">Er is niets verwijderd. Sluit Liedboek helemaal (ook andere tabbladen met Liedboek) en open hem opnieuw.</p><button class="btn" onclick="location.reload()">Opnieuw proberen</button></div></div>`;
+    return;
+  }
   if (!localStorage.getItem('liedboek-started')) {
     localStorage.setItem('liedboek-started', '1');
     if (!S.songs.length) await saveSong(newSong({ title: 'Welkom in Liedboek', artist: 'Voorbeeld', key: 'G', tempo: '76', time: '4/4', content: DEMO, tags: 'voorbeeld' }));
   }
-  navigator.storage?.persist?.();
+  askPersist();
   window.addEventListener('hashchange', route);
   setupDrop();
   // Bestanden die via "Openen met" binnenkomen (Chrome op computer)
