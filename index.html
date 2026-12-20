@@ -3131,7 +3131,8 @@ VIEWS.more = async () => {
       <li>Lied weg? Veeg het in de lijst naar links en tik op <b>Verwijderen</b>.</li>
       <li>Voetpedaal (bijv. AirTurn): pijltjes/PageDown bladeren door de playlist.</li>
       <li>In een playlist onthoudt elk lied zijn eigen toonsoort.</li></ul>
-      <p class="muted" style="font-size:12px;margin-bottom:0">Akkoordgrepen: chords-db (MIT-licentie). PDF-weergave: pdf.js (Apache-licentie).</p></div>
+      <p class="muted" style="font-size:12px;margin-bottom:0">Akkoordgrepen: chords-db (MIT-licentie). PDF-weergave: pdf.js (Apache-licentie). Letter: Inter (OFL-licentie).</p></div>
+    <p class="muted" id="disclaimer" style="font-size:13px;line-height:1.45;text-align:center;margin:24px 12px 32px">Gebruik van deze app is op eigen risico. De maker is niet aansprakelijk voor schade of voor gebruik van bladmuziek zonder de juiste rechten. Je bent zelf verantwoordelijk voor legaal gebruik van bladmuziek.</p>
   </div>`;
   if ($('#getHint')) { $('#hintGo').onclick = pickBackup; $('#hintNo').onclick = () => { localStorage.setItem('liedboek-ophalen', 'meer-nee'); $('#getHint').remove(); }; }
   $('#iFiles').onclick = pickAndImport; $('#iFolder').onclick = pickFolder; $('#iPaste').onclick = () => pasteDialog();
