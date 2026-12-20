@@ -290,7 +290,13 @@ function pickInput(accept, multiple, wait, folder = false) {
     inp.click();
   });
 }
-async function pickBackup() { const [f] = await pickFiles('', false, true); if (f) importBackupFile(f); }
+// Ophalen: één Liedboek-backup (zip), óf meerdere losse liederen tegelijk. Een map uit Google Drive kan
+// Android niet als geheel kiezen: open de map en kies ⋮ → Alles selecteren.
+async function pickBackup() {
+  const files = await pickFiles('', true, true); if (!files.length) return;
+  if (files.length === 1 && ['zip', 'json'].includes(fileKind(files[0]))) return importBackupFile(files[0]);
+  importDialog(files);
+}
 // Een hele map in één keer: alle bestanden, ook uit submappen. Een submap wordt een label (bijv. "kerst").
 async function pickFolder() {
   let files = [];
@@ -1483,7 +1489,7 @@ function addMenu() {
   const here = currentFolder(), afs = here === 'afspraken';
   const m = modal(`<h2>${here ? 'Toevoegen aan ' + BANKS[here] : 'Lied toevoegen'}</h2>
     <button class="btn sec block" data-a="files">📂 Bestanden kiezen<br><small style="font-weight:400">PDF, Word, foto, ChordPro, zip of OnSong-backup – van je tablet, Google Drive of een USB-stick</small></button>
-    <button class="btn sec block" data-a="folder">🗂 Hele map kiezen<br><small style="font-weight:400">Alle muziek uit een map in één keer, ook uit submappen</small></button>
+    <button class="btn sec block" data-a="folder">🗂 Hele map kiezen<br><small style="font-weight:400">Alle muziek uit een map op je tablet of USB-stick, ook uit submappen. Map in Google Drive? Kies dan Bestanden kiezen en in de map ⋮ → Alles selecteren.</small></button>
     <button class="btn sec block" data-a="paste">📋 Tekst met akkoorden plakken</button>
     <button class="btn sec block" data-a="new">✏️ ${afs ? 'Nieuwe afspraak typen' : 'Nieuw lied typen'}</button>
     <p class="muted" style="font-size:13px">Tip: in de Google Drive-app kun je bij een bestand ook kiezen voor <b>⋮ → Een kopie sturen → Liedboek</b> (als de app geïnstalleerd is).</p>
@@ -2687,7 +2693,12 @@ VIEWS.more = async () => {
   const fetchDone = ['klaar', 'meer-nee'].includes(localStorage.getItem('liedboek-ophalen'));
   app.innerHTML = `<header class="top"><h1>Meer</h1></header><div class="wrap">
     ${fetchDone ? '' : `<div class="card hint" id="getHint"><h3>📥 Je liederen ophalen</h3>
-      <p>Staan je liederen in een Liedboek-backup (zip), bijvoorbeeld in Google Drive? Tik op <b>Ophalen</b>, dan <b>☰ → Google Drive</b>, en kies dat bestand. Dat doe je één keer; daarna staat alles op dit apparaat.</p>
+      <p>Tik op <b>Ophalen</b>, dan <b>☰ → Google Drive</b>. Daarna:</p>
+      <ul style="margin:6px 0 0;padding-left:20px">
+        <li><b>Liedboek-backup (zip)?</b> Tik dat ene bestand aan. Dan komen ook je playlists en notities mee.</li>
+        <li><b>Map met losse liederen (PDF's)?</b> Een map in Google Drive kun je niet als geheel aantikken. Open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.</li>
+      </ul>
+      <p>Dat doe je één keer; daarna staat alles op dit apparaat.</p>
       <div class="row-actions"><button class="btn" id="hintGo">📥 Ophalen</button><button class="btn sec" id="hintNo">Niet nodig</button></div></div>`}
     <div class="card"><h3>📲 Op je tablet zetten</h3>
       ${isStandalone() ? '<p style="margin:0">✔ Liedboek draait als losse app. Alles werkt ook zonder internet.</p>' : `
@@ -2700,7 +2711,7 @@ VIEWS.more = async () => {
       <button class="btn sec block" id="iFolder">🗂 Hele map kiezen (alle muziek uit een map)</button>
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Uit Google Drive:</b> tik op <b>Bestanden kiezen</b> en dan op <b>☰</b> (links bovenin) → <b>Google Drive</b>. <b>Een hele map uit Drive?</b> Open die map, tik op <b>⋮ → Alles selecteren</b> en daarna op <b>Selecteren</b>. Daarna kies je in welke map ze komen: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, Overig of Muzikale afspraken.</p>
-      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Hele map kiezen</b> is voor een map op je tablet of een USB-stick. Submappen worden labels, bijv. <i>kerst</i>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p>
+      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Hele map kiezen</b> is voor een map op je tablet of een USB-stick (een map in Google Drive kan Android niet als geheel kiezen). Submappen worden labels, bijv. <i>kerst</i>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van OnSong overstappen?</b> Maak in OnSong een backup (bijv. naar Google Drive) en kies dat <b>.backup</b>-bestand hier. Je liederen en sets komen er dan in. Bestanden die er al in staan worden overgeslagen.</p></div>
     <div class="card"><h3>🎸 Gereedschap</h3>
       <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords">🎸 Akkoordenboek</a><button class="btn sec" id="metro">${METRO_ICON} Metronoom</button></div></div>
