@@ -167,6 +167,10 @@ body.full nav.tabs{display:none}
 .vbar .grp button.on{background:var(--card);color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.04)}
 .vbar .grp button.beat{background:var(--accent);color:#fff}
 .vbar .key{font-weight:700;min-width:44px;text-align:center;color:var(--chord)}
+/* capo in gebruik: de knop wordt geel, dan zie je het meteen */
+.vbar .grp.capo-on{background:#ffcc00}
+.vbar .grp.capo-on select{color:#000;font-weight:600;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 9 5 5 5-5'/%3E%3C/svg%3E")}
+[data-theme=dark] .vbar .grp.capo-on{background:#ffd60a}
 .vbar select{width:auto;padding:6px 28px 6px 10px;border-radius:8px;font-size:15px;background-color:transparent;background-position:right 7px center}
 .vrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .vbar .dbar{margin-top:8px}
@@ -2148,7 +2152,7 @@ function openViewer(ctx) {
     const textMode = vs.mode === 'text', akk = hasText && vs.chords; // geen akkoorden: ook geen knoppen voor toon, capo en grepen
     $('#vbar').innerHTML = `<div class="vrow">
       ${akk ? `<div class="grp"><button id="tDown" title="Halve toon omlaag">−</button><span class="key" title="Toonsoort">${esc(sound || (vs.steps > 0 ? '+' : '') + vs.steps)}</span><button id="tUp" title="Halve toon omhoog">+</button></div>
-      <div class="grp"><select id="capo" title="Capo">${Array.from({ length: 10 }, (_, i) => `<option value="${i}" ${i === vs.capo ? 'selected' : ''}>${i ? 'Capo ' + i : 'Geen capo'}</option>`).join('')}</select></div>` : ''}
+      <div class="grp${vs.capo ? ' capo-on' : ''}"><select id="capo" title="Capo">${Array.from({ length: 10 }, (_, i) => `<option value="${i}" ${i === vs.capo ? 'selected' : ''}>${i ? 'Capo ' + i : 'Geen capo'}</option>`).join('')}</select></div>` : ''}
       ${textMode ? '<div class="grp"><button id="fDown" title="Kleiner">A−</button><button id="fUp" title="Groter">A+</button></div>' : ''}
       ${hasText && textMode ? `<div class="grp"><button id="chT" class="${vs.chords ? 'on' : ''}" title="${zang ? 'Zangersweergave staat aan. Tik om bij dit lied toch de akkoorden te zien.' : 'Akkoorden tonen/verbergen'}">Akk</button>${vs.chords ? `<button id="chD" title="Gitaargrepen van dit lied" aria-label="Gitaargrepen">${ico('grips')}</button>` : ''}</div>` : ''}
       <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${song.tempo ? ' ' + esc(song.tempo) : ''}</button>
