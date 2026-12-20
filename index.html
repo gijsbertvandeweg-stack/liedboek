@@ -236,6 +236,9 @@ body.full nav.tabs{display:none}
 .playfoot button{flex:1;min-width:0;border:0;background:var(--accent-soft);color:var(--accent);border-radius:12px;padding:11px 10px;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:transform .15s,opacity .15s}
 .playfoot button:active{transform:scale(.97);opacity:.7;transition:none}
 .playfoot .pos{flex:none;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+.nthumb{width:44px;height:44px;border-radius:8px;flex:none;background:var(--accent-soft) center/cover no-repeat;color:var(--accent);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.row.nfile{gap:6px}
+.notefile-text{white-space:pre-wrap;font-size:var(--font);line-height:1.45}
 .notepage{max-width:800px;margin:0 auto;padding:24px 18px 40vh;font-size:var(--font);white-space:pre-wrap}
 .pl-item{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--card);border:0;border-radius:12px;margin-bottom:8px;min-height:58px}
 .pl-item .main{flex:1;min-width:0;cursor:pointer}
@@ -527,7 +530,11 @@ const NORM = {
       .map(i => i.type === 'note' ? { ...i, text: str(i.text) } : { ...i, type: 'song', transpose: parseInt(i.transpose) || 0 });
     return x;
   },
-  notes(x) { x.title = str(x.title); x.text = str(x.text); x.date = str(x.date); x.playlistId = str(x.playlistId); if (!Array.isArray(x.ink)) x.ink = []; x.updated ||= x.created || 0; return x; },
+  notes(x) {
+    x.title = str(x.title); x.text = str(x.text); x.date = str(x.date); x.playlistId = str(x.playlistId); if (!Array.isArray(x.ink)) x.ink = []; x.updated ||= x.created || 0;
+    x.files = (Array.isArray(x.files) ? x.files : []).filter(f => f && typeof f === 'object' && f.id).map(f => ({ id: str(f.id), name: str(f.name) || 'Bijlage', type: str(f.type) }));
+    return x;
+  },
 };
 const okRec = x => x && typeof x === 'object' && x.id != null;
 const ui = { q: '', filter: 'alle', sort: 'titel', nq: '' };
@@ -888,15 +895,17 @@ const Metro = {
    ========================================================= */
 let penSeen = localStorage.getItem('liedboek-pen') === '1';
 const PEN_SIZES = [1.6, 3, 5.5];
-const INK_COLORS = ['#e11d48', '#2563eb', '#16a34a', '#9333ea'];
+const INK_COLORS = ['#e11d48', '#2563eb', '#16a34a', '#facc15'];
 const HL_COLOR = '#facc15';
+const INK_NAMES = ['Rood', 'Blauw', 'Groen', 'Geel (om te arceren)'];
+const YELLOW = INK_COLORS[3]; // gele pen: doorschijnend en wat breder, zodat je eroverheen kunt arceren
 function fingerDraws() { const f = S.settings.finger; return f === 'draw' || (f === 'auto' && !penSeen); }
 function paintStroke(c, s, k, ox = 0, oy = 0) {
   const p = s.p; if (!p || !p.length) return;
   const X = i => ox + p[i] * k, Y = i => oy + p[i + 1] * k;
   c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = c.fillStyle = s.c;
-  if (s.t === 'hl') {
-    c.globalAlpha = 0.38; c.lineWidth = s.w * k; c.beginPath(); c.moveTo(X(0), Y(0));
+  if (s.t === 'hl' || s.c === YELLOW) {
+    c.globalAlpha = s.t === 'hl' ? 0.38 : 0.5; c.lineWidth = s.w * k; c.beginPath(); c.moveTo(X(0), Y(0));
     if (p.length === 3) c.lineTo(X(0) + 0.5, Y(0));
     for (let i = 3; i < p.length; i += 3) c.lineTo(X(i), Y(i));
     c.stroke();
@@ -956,7 +965,7 @@ function createInk(host, strokes, onChange, opts = {}) {
     const eraser = pref.tool === 'eraser' || e.button === 5 || (e.buttons & 32) || (e.pointerType === 'pen' && (e.buttons & 2));
     if (eraser) { cur = { id: e.pointerId, erase: true, removed: [] }; eraseAt(pt); return; }
     const hl = pref.tool === 'hl';
-    cur = { id: e.pointerId, s: { t: hl ? 'hl' : 'pen', c: hl ? HL_COLOR : INK_COLORS[pref.color] || INK_COLORS[0], w: r4((hl ? 18 : PEN_SIZES[pref.size] || 3) / W), p: [r4(pt[0]), r4(pt[1]), Math.round(prs(e) * 100) / 100] } };
+    cur = { id: e.pointerId, s: { t: hl ? 'hl' : 'pen', c: hl ? HL_COLOR : INK_COLORS[pref.color] || INK_COLORS[0], w: r4((hl ? 18 : (PEN_SIZES[pref.size] || 3) * (INK_COLORS[pref.color] === YELLOW ? 3 : 1)) / W), p: [r4(pt[0]), r4(pt[1]), Math.round(prs(e) * 100) / 100] } };
     drawLive();
   });
   cv.addEventListener('pointermove', e => {
@@ -995,7 +1004,7 @@ function inkBarHtml() {
     <button data-tool="hl" class="${p.tool === 'hl' ? 'on' : ''}" title="Markeerstift">🖍️</button>
     <button data-tool="eraser" class="${p.tool === 'eraser' ? 'on' : ''}" title="Gum (of druk de knop op je S Pen in)">🧽</button>
     <span class="sep"></span>
-    ${INK_COLORS.map((c, i) => `<button data-color="${i}" class="sw ${p.color === i && p.tool === 'pen' ? 'on' : ''}" style="--c:${c}" title="Kleur"></button>`).join('')}
+    ${INK_COLORS.map((c, i) => `<button data-color="${i}" class="sw ${p.color === i && p.tool === 'pen' ? 'on' : ''}" style="--c:${c}" title="${INK_NAMES[i]}" aria-label="${INK_NAMES[i]}"></button>`).join('')}
     <span class="sep"></span>
     ${PEN_SIZES.map((s, i) => `<button data-size="${i}" class="${p.size === i ? 'on' : ''}" title="Dikte"><i style="width:${4 + i * 4}px;height:${4 + i * 4}px"></i></button>`).join('')}
     <span class="sep"></span>
@@ -1118,6 +1127,22 @@ async function renderAttachment(el, fileId, cleanupList, range) {
     } finally { pdf.destroy(); } // geheugen vrijgeven: de pagina's staan al op het scherm
   } catch (e) { el.innerHTML = `<div class="pad err">Bestand kon niet geladen worden (${esc(e.message)}).</div>`; }
 }
+// Onderaan Opwekking-bladen staat "Kopiëren van bladmuziek schaadt de belangen van…". Dat hoort niet bij het lied.
+const FOOT_MAIN = /kopi[eëé]+ren\s+van\s+(?:blad)?muziek|schaadt\s+de\s+belangen/i;
+const FOOT_MORE = /componist|tekstdichter|muziekuitgever|wettelijk|verboden|auteursrecht|toestemming|uitgever/i;
+function stripFooter(text) {
+  const t = String(text || ''); if (!FOOT_MAIN.test(t)) return t;
+  const L = t.split('\n'), drop = new Set();
+  L.forEach((l, i) => {
+    if (!FOOT_MAIN.test(l)) return;
+    drop.add(i);
+    // de zin loopt soms door op de regel erna (of begon op de regel ervoor)
+    for (let j = i + 1; j < L.length && j <= i + 3 && L[j].trim() && FOOT_MORE.test(L[j]); j++) drop.add(j);
+    for (let j = i - 1; j >= 0 && j >= i - 2 && L[j].trim() && FOOT_MORE.test(L[j]) && !lineIsChords(L[j]); j--) drop.add(j);
+  });
+  const out = L.filter((_, i) => !drop.has(i)).join('\n');
+  return out.replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '');
+}
 async function pdfToText(buf, range) {
   await loadPdfJs();
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
@@ -1154,7 +1179,7 @@ async function pdfDocText(pdf, from, to) {
     });
     pages.push(lines.join('\n'));
   }
-  return pages.join('\n\n');
+  return stripFooter(pages.join('\n\n'));
 }
 /* ---------- Zip-bestanden: Word, een OnSong-backup of een ingepakte map ----------
    We lezen alleen de stukken die nodig zijn, zodat ook hele grote bestanden passen. */
@@ -1857,7 +1882,7 @@ function route() {
   const [view, ...args] = (location.hash.slice(2) || 'songs').split('/');
   const fn = VIEWS[view] || VIEWS.songs;
   document.body.classList.toggle('full', ['song', 'play', 'edit', 'split'].includes(view));
-  const tab = { playlist: 'playlists', note: 'notes', chords: 'more', inbox: 'songs', split: 'songs', dubbel: 'more' }[view] || view;
+  const tab = { playlist: 'playlists', note: 'notes', notefile: 'notes', chords: 'more', inbox: 'songs', split: 'songs', dubbel: 'more' }[view] || view;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
   window.scrollTo(0, 0);
   let a; try { a = args.map(decodeURIComponent); } catch { a = args; }
@@ -2215,8 +2240,8 @@ function openViewer(ctx) {
   const baseKey = songKey(song);
   const shapeText = () => {
     if (!hasText) return lyr; // tekst die voor de zangers even uit de PDF is gehaald
-    if (!vs.chords) return song.content; // zonder akkoorden hoeft er niets getransponeerd te worden
-    const st = vs.steps - vs.capo; const k = baseKey ? keyAfter(baseKey, st) : ''; return transposeText(song.content, st, useFlat(k, song.content));
+    if (!vs.chords) return stripFooter(song.content); // zonder akkoorden hoeft er niets getransponeerd te worden
+    const st = vs.steps - vs.capo; const k = baseKey ? keyAfter(baseKey, st) : ''; return transposeText(stripFooter(song.content), st, useFlat(k, song.content));
   };
   let ink = null;
   const saveInk = debounce(() => saveSong(song), 600);
@@ -2236,8 +2261,8 @@ function openViewer(ctx) {
       ${akk ? `<div class="grp"><button id="tDown" title="Halve toon omlaag">−</button><span class="key" title="Toonsoort">${esc(sound || (vs.steps > 0 ? '+' : '') + vs.steps)}</span><button id="tUp" title="Halve toon omhoog">+</button></div>
       <div class="grp${vs.capo ? ' capo-on' : ''}"><select id="capo" title="Capo">${Array.from({ length: 10 }, (_, i) => `<option value="${i}" ${i === vs.capo ? 'selected' : ''}>${i ? 'Capo ' + i : 'Geen capo'}</option>`).join('')}</select></div>` : ''}
       ${textMode ? '<div class="grp"><button id="fDown" title="Kleiner">A−</button><button id="fUp" title="Groter">A+</button></div>' : ''}
-      ${hasText && textMode ? `<div class="grp"><button id="chT" class="${vs.chords ? 'on' : ''}" title="${zang ? 'Zangersweergave staat aan. Tik om bij dit lied toch de akkoorden te zien.' : 'Akkoorden tonen/verbergen'}">Akk</button>${vs.chords ? `<button id="chD" title="Gitaargrepen van dit lied" aria-label="Gitaargrepen">${ico('grips')}</button>` : ''}</div>` : ''}
-      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${song.tempo ? ' ' + esc(song.tempo) : ''}</button>
+      ${hasText && textMode ? `<div class="grp"><button id="chT" class="${vs.chords ? 'on' : ''}" title="${zang ? 'Zangersweergave staat aan. Tik om bij dit lied toch de akkoorden te zien.' : 'Akkoorden tonen/verbergen'}">Akk</button></div>` : ''}
+      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${song.tempo ? ' ' + esc(song.tempo) : ''}</button><button id="chBook" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek">${ico('grips')}</button>
         <button id="auto" class="${vs.auto ? 'on' : ''}" title="Automatisch scrollen" aria-label="Automatisch scrollen">${ico(vs.auto ? 'pause' : 'down')}</button>${vs.auto ? `<button id="sDown">−</button><span class="muted" style="min-width:18px;text-align:center">${S.settings.speed}</span><button id="sUp">+</button>` : ''}</div>
       ${(hasText || lyr) && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
       ${mapOf(song) === 'afspraken' ? `<div class="grp"><button id="mkPl" title="Maak een playlist van de liederen in deze liturgie">${ico('list', 20)} Playlist maken</button></div>` : ''}
@@ -2252,7 +2277,8 @@ function openViewer(ctx) {
     on('fDown', () => { S.settings.font = Math.max(12, S.settings.font - 2); saveSettings(); });
     on('fUp', () => { S.settings.font = Math.min(48, S.settings.font + 2); saveSettings(); });
     on('chT', () => { vs.chords = !vs.chords; drawAll(); });
-    on('chD', () => songChordsDialog(shapeText()));
+    // de akkoorden zoals je ze nu speelt (met toon en capo), ook als ze even verborgen zijn
+    on('chBook', () => chordBookDialog(hasText ? transposeText(song.content, vs.steps - vs.capo, useFlat(baseKey ? keyAfter(baseKey, vs.steps - vs.capo) : '', song.content)) : ''));
     on('drawT', () => { vs.drawing = !vs.drawing; ink?.setDrawing(vs.drawing); if (vs.drawing && !penSeen && S.settings.finger === 'auto') toast('Schrijf met je pen of vinger. Gum: 🧽 of de knop op je S Pen.', 3500); drawBar(); });
     on('metroBtn', () => Metro.open(song));
     on('auto', () => { vs.auto = !vs.auto; vs.auto ? startAuto() : stopAuto(); drawBar(); });
@@ -2626,11 +2652,11 @@ VIEWS.notes = () => {
     const q = ui.nq.toLowerCase().trim();
     const list = S.notes.filter(n => !q || (n.title + ' ' + n.text).toLowerCase().includes(q)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.updated - a.updated);
     $('#nlist').innerHTML = list.map(n => { const p = S.playlists.find(x => x.id === n.playlistId); return `<a class="row" href="#/note/${n.id}"><div class="main"><div class="t">${esc(n.title || 'Zonder titel')}</div>
-      <div class="s">${esc([niceDate(n.date), p && '📋 ' + p.name, (n.text || '').split('\n')[0]].filter(Boolean).join(' · '))}</div></div>${n.ink?.length ? '<span class="tag">✍️</span>' : ''}</a>`; }).join('')
+      <div class="s">${esc([niceDate(n.date), p && '📋 ' + p.name, (n.text || '').split('\n')[0]].filter(Boolean).join(' · '))}</div></div>${n.files?.length ? `<span class="tag">📎 ${n.files.length}</span>` : ''}${n.ink?.length ? '<span class="tag">✍️</span>' : ''}</a>`; }).join('')
       || `<div class="empty-state">${S.notes.length ? 'Niets gevonden.' : 'Nog geen notities.<br>Handig voor repetitie-aantekeningen, ideeën, afspraken met de band…'}</div>`;
   };
   $('#nq').oninput = e => { ui.nq = e.target.value; draw(); };
-  $('#fab').onclick = async () => { const n = { id: uid(), title: '', text: '', ink: [], date: isoDate(new Date()), playlistId: '', created: Date.now() }; await saveNote(n); go('#/note/' + n.id); };
+  $('#fab').onclick = async () => { const n = { id: uid(), title: '', text: '', ink: [], files: [], date: isoDate(new Date()), playlistId: '', created: Date.now() }; await saveNote(n); go('#/note/' + n.id); };
   draw();
 };
 VIEWS.note = id => {
@@ -2643,11 +2669,53 @@ VIEWS.note = id => {
     <div class="grid2"><div><label class="f">Datum</label><input type="date" id="nd" value="${esc(n.date)}"></div>
     <div><label class="f">Hoort bij playlist (optioneel)</label><select id="np"><option value="">— geen —</option>${[...S.playlists].sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(p => `<option value="${p.id}" ${p.id === n.playlistId ? 'selected' : ''}>${esc(p.name)} · ${esc(niceDate(p.date))}</option>`).join('')}</select></div></div>
     <label class="f">Getypte tekst</label><textarea id="nx" style="min-height:20vh">${esc(n.text)}</textarea>
+    <label class="f" style="margin-top:16px">📎 Bijlagen</label>
+    <div class="list" id="nfiles" style="margin:0 0 10px;padding:0"></div>
+    <button class="btn sec" id="nadd">${ico('import', 20)} Document of foto toevoegen</button>
+    <input type="file" id="nfile" accept="application/pdf,.pdf,image/*,.docx,${WORD_TYPE}" multiple hidden>
+    <p class="muted" style="font-size:13px;margin:6px 4px 0">PDF, Word of foto. Op je tablet of telefoon kun je ook meteen een foto maken.</p>
     <label class="f" style="margin-top:16px">✍️ Handgeschreven (met je stylus of vinger)</label>
     <div id="nbar" style="display:flex"></div>
     <div class="paper" id="paper"></div>
     <p class="muted" style="font-size:13px">Alles wordt automatisch opgeslagen. Het papier groeit mee als je onderaan schrijft.</p></div>`;
-  if (!n.title && !n.ink.length) $('#nt').focus();
+  if (!n.title && !n.ink.length && !n.files.length) $('#nt').focus();
+  const urls = []; cleanup.push(() => urls.forEach(u => URL.revokeObjectURL(u)));
+  const drawFiles = async () => {
+    const box = $('#nfiles'); if (!box) return;
+    box.style.display = n.files.length ? '' : 'none';
+    box.innerHTML = n.files.map((f, i) => { const k = noteFileKind(f); return `<div class="row nfile"><a class="main" href="#/notefile/${n.id}/${encodeURIComponent(f.id)}" style="display:flex;align-items:center;gap:12px;min-width:0">
+      <span class="nthumb" data-th="${i}">${k === 'image' ? '' : k === 'word' ? 'W' : 'PDF'}</span><span style="min-width:0"><span class="t" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span><span class="s">${ATTACH_LABEL[k]} · tik om te openen</span></span></a>
+      <button class="icon plain" data-rm="${i}" title="Bijlage verwijderen" aria-label="Bijlage verwijderen" style="color:var(--danger)">${ico('trash', 20)}</button></div>`; }).join('');
+    $$('[data-rm]', box).forEach(b => b.onclick = async () => {
+      const f = n.files[+b.dataset.rm]; if (!f) return;
+      if (!await confirmBox('Bijlage verwijderen?', `“${f.name}” wordt uit deze notitie gehaald.`, 'Verwijderen')) return;
+      n.files = n.files.filter(x => x !== f); await saveNote(n); await releaseNoteFile(f.id); drawFiles();
+    });
+    // kleine voorvertoning van foto's
+    for (const [i, f] of n.files.entries()) {
+      if (noteFileKind(f) !== 'image') continue;
+      const th = $(`[data-th="${i}"]`, box); if (!th) continue;
+      try { const r = await DB.get('files', f.id); if (!r?.data || !th.isConnected) continue; const u = URL.createObjectURL(new Blob([r.data], { type: r.type || 'image/jpeg' })); urls.push(u); th.style.backgroundImage = `url("${u}")`; } catch (e) { console.warn(e); }
+    }
+  };
+  drawFiles();
+  $('#nadd').onclick = () => $('#nfile').click();
+  $('#nfile').onchange = async e => {
+    const list = [...e.target.files]; e.target.value = ''; if (!list.length) return;
+    const b = $('#nadd'); b.disabled = true; let ok = 0;
+    try {
+      for (const f of list) {
+        const kind = fileKind(f);
+        if (!['pdf', 'image', 'docx'].includes(kind)) { toast(`“${f.name}” kan niet als bijlage. Kies een PDF, Word-bestand of foto.`, 3500); continue; }
+        try {
+          const type = kind === 'docx' ? WORD_TYPE : f.type || guessType(f.name) || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg');
+          const id = uid(); await DB.put('files', { id, name: f.name, type, data: await f.arrayBuffer() });
+          n.files.push({ id, name: f.name, type }); ok++;
+        } catch (err) { console.warn(err); toast('Toevoegen lukte niet: ' + err.message, 4000); break; }
+      }
+      if (ok) { await saveNote(n); toast(ok === 1 ? 'Bijlage toegevoegd ✔' : `${ok} bijlagen toegevoegd ✔`); }
+    } finally { if (b.isConnected) b.disabled = false; drawFiles(); }
+  };
   $('#nt').oninput = e => { n.title = e.target.value; save(); };
   $('#nd').onchange = e => { n.date = e.target.value; save(); };
   $('#np').onchange = e => { n.playlistId = e.target.value; save(); };
@@ -2660,35 +2728,72 @@ VIEWS.note = id => {
   ink.setDrawing(true);
   const drawNbar = () => { $('#nbar').innerHTML = inkBarHtml(); bindInkBar($('#nbar'), () => ink, drawNbar); };
   drawNbar();
-  $('#del').onclick = async () => { if (!await confirmBox('Notitie verwijderen?', 'Dit kan niet ongedaan worden gemaakt.', 'Verwijderen')) return; removed = true; await DB.del('notes', n.id); S.notes = S.notes.filter(x => x.id !== n.id); go('#/notes'); };
-  cleanup.push(() => { ink.destroy(); if (removed) return; if (!n.title && !n.text && !n.ink.length && S.notes.includes(n)) { DB.del('notes', n.id); S.notes = S.notes.filter(x => x !== n); } else saveNote(n); });
+  $('#del').onclick = async () => { if (!await confirmBox('Notitie verwijderen?', 'Dit kan niet ongedaan worden gemaakt.', 'Verwijderen')) return; removed = true; await DB.del('notes', n.id); S.notes = S.notes.filter(x => x.id !== n.id); for (const f of n.files) await releaseNoteFile(f.id).catch(console.warn); go('#/notes'); };
+  cleanup.push(() => { ink.destroy(); if (removed) return; if (!n.title && !n.text && !n.ink.length && !n.files.length && S.notes.includes(n)) { DB.del('notes', n.id); S.notes = S.notes.filter(x => x !== n); } else saveNote(n); });
+};
+// Een bijlage alleen weggooien als niets anders hem nog gebruikt
+async function releaseNoteFile(id) { if (!S.songs.some(x => x.pdfId === id) && !S.notes.some(x => (x.files || []).some(f => f.id === id))) await DB.del('files', id); }
+const noteFileKind = f => attachKind({ fileType: f.type || guessType(f.name) || '' });
+// Een bijlage van een notitie bekijken
+VIEWS.notefile = async (nid, fid) => {
+  const n = S.notes.find(x => x.id === nid), f = n?.files.find(x => x.id === fid);
+  if (!f) return go(n ? '#/note/' + nid : '#/notes');
+  app.innerHTML = `<header class="top"><a class="icon plain" href="#/note/${n.id}" aria-label="Terug">${ico('back')}</a><h1>${esc(f.name)}<small>${esc(n.title || 'Notitie')}</small></h1></header><div class="pdfwrap" id="nfview"><div id="pages"></div></div>`;
+  if (noteFileKind(f) === 'word') { // Word met gewone tekst: die tekst laten zien
+    const r = await DB.get('files', f.id).catch(() => null); if (!$('#nfview')) return;
+    const t = r?.data ? await docxTextOrNull(r.data).catch(() => null) : null;
+    if (t && t.trim()) { $('#nfview').innerHTML = `<div class="card notefile-text">${esc(t)}</div>`; return; }
+  }
+  renderAttachment($('#pages'), f.id, cleanup);
 };
 
 /* ---------- Akkoordenboek ---------- */
+// Het akkoordenboek zelf: typen of kiezen, en alle posities zien. Op een eigen pagina én als venster bij een lied.
+const CB_ROOTS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const CB_TYPES = [['', 'majeur'], ['m', 'mineur'], ['7', '7'], ['m7', 'm7'], ['maj7', 'maj7'], ['sus2', 'sus2 (2)'], ['sus4', 'sus4'], ['add9', 'add9'], ['7sus4', '7sus4'], ['6', '6'], ['m6', 'm6'], ['9', '9'], ['dim', 'dim'], ['aug', 'aug'], ['m7b5', 'm7b5']];
+function chordFinderHtml(start, songChords = []) {
+  return `<input type="text" id="cq" placeholder="Typ een akkoord, bijv. G, Am7, D/F#" value="${esc(start)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+    ${songChords.length ? `<label class="f" style="margin-top:12px">In dit lied</label><div class="chips scroll" id="csong">${songChords.map(c => `<button class="chip" data-sc="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
+    <div class="chips scroll" id="croots" style="margin:10px 0"></div><div class="chips scroll" id="ctypes"></div><div id="cres" style="margin-top:14px"></div>`;
+}
+async function bindChordFinder(root) {
+  await loadChords();
+  const q = $('#cq', root); if (!q) return null;
+  const draw = () => {
+    if (!q.isConnected) return;
+    const name = q.value.trim(); const m = name.match(CHORD_RE);
+    const rt = m ? m[1] + m[2] : '', suf = m ? m[3] : '';
+    $('#croots', root).innerHTML = CB_ROOTS.map(r => `<button class="chip ${NOTE_IDX[r] === NOTE_IDX[rt] ? 'on' : ''}" data-r="${r}">${r}</button>`).join('');
+    $('#ctypes', root).innerHTML = CB_TYPES.map(([s, l]) => `<button class="chip ${m && s === suf && !m[4] ? 'on' : ''}" data-s="${s}">${l}</button>`).join('');
+    $$('[data-r]', root).forEach(b => b.onclick = () => { q.value = b.dataset.r + suf + (m && m[4] ? '/' + m[4] + m[5] : ''); draw(); });
+    $$('[data-s]', root).forEach(b => b.onclick = () => { q.value = (rt || 'G') + b.dataset.s; draw(); });
+    $$('[data-sc]', root).forEach(b => b.classList.toggle('on', b.dataset.sc === name));
+    const r = isChord(name) ? lookupChord(name) : null;
+    $('#cres', root).innerHTML = !CHORDS ? '<div class="err">Akkoordenlijst kon niet geladen worden.</div>' : r
+      ? `<h2 style="margin:0 0 4px;color:var(--chord)">${esc(name)} <span class="muted" style="font-size:14px;font-weight:400">${esc(r.note)}</span></h2><p class="muted" style="margin-top:0">${r.positions.length} posities – van laag naar hoog op de hals.</p><div class="cgrid wrapgrid">${positionsHtml(r.positions)}</div>`
+      : isChord(name) ? `<div class="muted">Geen grepen gevonden voor <b>${esc(name)}</b>.</div>` : '<div class="muted">Typ een akkoord, bijvoorbeeld <b>G</b>, <b>Am7</b> of <b>D/F#</b>.</div>';
+    if (r) bindPlay($('#cres', root), r.positions);
+  };
+  $$('[data-sc]', root).forEach(b => b.onclick = () => { q.value = b.dataset.sc; draw(); });
+  q.oninput = draw; draw();
+  return q;
+}
+// Het akkoordenboek als venster, zodat je bij je lied blijft (met de akkoorden van het lied om op te tikken)
+async function chordBookDialog(songText = '') {
+  await loadChords();
+  const list = songText ? collectChords(songText) : [];
+  const m = modal(`<h2>Akkoordenboek</h2>${chordFinderHtml(list[0] || '', list)}<div class="actions"><button class="btn" data-close>Sluiten</button></div>`);
+  const q = await bindChordFinder(m);
+  if (q && !list.length) q.focus(); // geen akkoorden in het lied: meteen typen
+}
+
 const CHORD_BACK = { v: '#/more' }; // terug naar waar je vandaan kwam (Liederen of Meer)
 window.addEventListener('hashchange', e => { if (/#\/chords/.test(location.hash)) { const from = (e.oldURL.split('#')[1] || ''); if (/^\/(songs|more)/.test(from)) CHORD_BACK.v = '#' + from.split('/').slice(0, 2).join('/'); } }, true);
 VIEWS.chords = async (start = 'G') => {
-  const ROOTS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
-  const TYPES = [['', 'majeur'], ['m', 'mineur'], ['7', '7'], ['m7', 'm7'], ['maj7', 'maj7'], ['sus2', 'sus2 (2)'], ['sus4', 'sus4'], ['add9', 'add9'], ['7sus4', '7sus4'], ['6', '6'], ['m6', 'm6'], ['9', '9'], ['dim', 'dim'], ['aug', 'aug'], ['m7b5', 'm7b5']];
   app.innerHTML = `<header class="top"><a class="icon plain" href="${CHORD_BACK.v}" aria-label="Terug">${ico('back')}</a><h1>Akkoordenboek<small>Zes posities per akkoord, van laag naar hoog</small></h1></header>
-    <div class="wrap"><input type="text" id="cq" placeholder="Typ een akkoord, bijv. G, Am7, D/F#" value="${esc(start)}">
-    <div class="chips" id="croots" style="margin:10px 0"></div><div class="chips" id="ctypes"></div><div id="cres" style="margin-top:14px"></div></div>`;
-  await loadChords();
-  const draw = () => {
-    const name = $('#cq').value.trim(); const m = name.match(CHORD_RE);
-    const root = m ? m[1] + m[2] : '', suf = m ? m[3] : '';
-    $('#croots').innerHTML = ROOTS.map(r => `<button class="chip ${NOTE_IDX[r] === NOTE_IDX[root] ? 'on' : ''}" data-r="${r}">${r}</button>`).join('');
-    $('#ctypes').innerHTML = TYPES.map(([s, l]) => `<button class="chip ${m && s === suf && !m[4] ? 'on' : ''}" data-s="${s}">${l}</button>`).join('');
-    $$('[data-r]').forEach(b => b.onclick = () => { $('#cq').value = b.dataset.r + suf + (m && m[4] ? '/' + m[4] + m[5] : ''); draw(); });
-    $$('[data-s]').forEach(b => b.onclick = () => { $('#cq').value = (root || 'G') + b.dataset.s; draw(); });
-    const r = isChord(name) ? lookupChord(name) : null;
-    $('#cres').innerHTML = !CHORDS ? '<div class="err">Akkoordenlijst kon niet geladen worden.</div>' : r
-      ? `<h2 style="margin:0 0 4px;color:var(--chord)">${esc(name)} <span class="muted" style="font-size:14px;font-weight:400">${esc(r.note)}</span></h2><p class="muted" style="margin-top:0">${r.positions.length} posities – van laag naar hoog op de hals.</p><div class="cgrid wrapgrid">${positionsHtml(r.positions)}</div>`
-      : '<div class="muted">Typ een akkoord, bijvoorbeeld <b>G</b>, <b>Am7</b> of <b>D/F#</b>.</div>';
-    if (r) bindPlay($('#cres'), r.positions);
-  };
-  $('#cq').oninput = draw; draw();
-  if (CHORD_BACK.v === '#/songs') { const q = $('#cq'); q.focus(); q.select(); } // via de knop bij Liederen: meteen typen
+    <div class="wrap">${chordFinderHtml(start)}</div>`;
+  const q = await bindChordFinder(app);
+  if (q && CHORD_BACK.v === '#/songs') { q.focus(); q.select(); } // via de knop bij Liederen: meteen typen
 };
 
 /* ---------- Dubbele liederen: zoeken, en zelf kiezen wat je houdt (er gebeurt nooit iets vanzelf) ---------- */
@@ -3051,7 +3156,7 @@ function progModal(title) {
   return (t, frac) => { const p = $('#prog'); if (p) p.textContent = t; const b = $('#progBar'); if (b && frac !== undefined) b.style.width = Math.round(frac * 100) + '%'; };
 }
 async function buildBackup(setProg = () => { }) {
-  const used = [...new Set(S.songs.map(s => s.pdfId).filter(Boolean))], zw = zipWriter(), files = [];
+  const used = [...new Set([...S.songs.map(s => s.pdfId), ...S.notes.flatMap(n => (n.files || []).map(f => f.id))].filter(Boolean))], zw = zipWriter(), files = [];
   for (let i = 0; i < used.length; i++) {
     setProg(`Bestanden inpakken… ${i + 1} van ${used.length}`, i / used.length);
     const f = await DB.get('files', used[i]); if (!f?.data) continue;
@@ -3128,7 +3233,19 @@ async function restoreData(d, readFile) {
       p.items = (p.items || []).map(it => it.type === 'note' || !it.songId ? it : idMap[it.songId] ? { ...it, songId: idMap[it.songId] } : null).filter(Boolean);
       await put('playlists', S.playlists, p); R.lists++;
     }
-    for (const x of notes) { const same = S.notes.find(y => y.id === x.id); if (same && !newer(x, same)) continue; await put('notes', S.notes, x); R.notes++; }
+    for (const x of notes) {
+      const same = S.notes.find(y => y.id === x.id); if (same && !newer(x, same)) continue;
+      try {
+        const keep = [];
+        for (const a of Array.isArray(x.files) ? x.files : []) {
+          if (!a?.id) continue; const fx = fileOf.get(a.id);
+          if (fx) { if (!filesDone.has(fx.id)) { await DB.put('files', { id: fx.id, name: fx.name, type: fx.type, data: await readFile(fx) }); filesDone.add(fx.id); } keep.push(a); }
+          else if (await DB.tx('files', 'readonly', st => st.getKey(a.id))) keep.push(a);
+        }
+        x.files = keep;
+        await put('notes', S.notes, x); R.notes++;
+      } catch (e) { console.warn(e); R.fail.push((x.title || 'Notitie') + ' (' + e.message + ')'); }
+    }
   } finally { wakeLock?.release?.(); wakeLock = null; }
   await loadAll(); closeModal();
   const parts = [];
