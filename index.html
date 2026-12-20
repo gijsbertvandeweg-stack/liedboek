@@ -50,6 +50,7 @@ svg.ico{display:inline-block;vertical-align:-5px;flex:none}
 .btn{border:0;background:var(--accent);color:#fff;padding:11px 18px;border-radius:12px;font-weight:600;font-size:16px;letter-spacing:-.015em;line-height:1.25;display:inline-block;text-align:center;transition:transform .15s,opacity .15s}
 .btn.sec{background:var(--accent-soft);color:var(--accent)}
 .btn.danger{background:rgba(255,59,48,.12);color:var(--danger)}
+.btn.destr{background:var(--danger);color:#fff}
 .btn.wa{background:#25d366;color:#fff}
 a.btn{text-decoration:none}
 .btn:disabled{opacity:.45}
@@ -164,6 +165,7 @@ body.full nav.tabs{display:none}
 .vbar .grp button{border:0;background:transparent;min-width:36px;height:34px;border-radius:8px;font-size:16px;font-weight:500;padding:0 8px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background-color .2s,color .2s,transform .15s}
 .vbar .grp button svg.ico{width:21px;height:21px;vertical-align:0}
 .vbar .grp button:active{transform:scale(.9);transition:none}
+.vbar .grp button.del{color:var(--danger)}
 .vbar .grp button.on{background:var(--card);color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.04)}
 .vbar .grp button.beat{background:var(--accent);color:#fff}
 .vbar .key{font-weight:700;min-width:44px;text-align:center;color:var(--chord)}
@@ -1715,7 +1717,7 @@ function sheetDrag(bg) {
 // stack: bovenop een venster dat open blijft (bijv. de post-it), in plaats van dat venster te vervangen
 function confirmBox(title, text, yes = 'Ja', no = 'Annuleren', stack = false) {
   return new Promise(res => {
-    const html = `<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="actions"><button class="btn sec" id="cNo">${esc(no)}</button><button class="btn" id="cYes">${esc(yes)}</button></div>`;
+    const html = `<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="actions"><button class="btn sec" id="cNo">${esc(no)}</button><button class="btn${/verwijder|wissen/i.test(yes) ? ' destr' : ''}" id="cYes">${esc(yes)}</button></div>`;
     let m;
     if (stack) { m = document.createElement('div'); m.className = 'modal-bg'; m.style.zIndex = 55; m.innerHTML = `<div class="modal" role="alertdialog" aria-modal="true">${html}</div>`; document.body.appendChild(m); }
     else m = modal(html);
@@ -1823,37 +1825,10 @@ function sortedSongs(list) {
     return a.title.localeCompare(b.title, 'nl');
   });
 }
-VIEWS.songs = () => {
-  const F = { ...BANKS, lists: 'Playlists' };
-  ui.filter = OLD_BANK[ui.filter] || ui.filter; if (!F[ui.filter]) ui.filter = 'alle';
-  app.innerHTML = `<header class="top root"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><button class="icon" id="impTop" title="Bestanden toevoegen" aria-label="Bestanden toevoegen">${ico('import')}</button><button class="icon" id="fab" title="${ui.filter === 'lists' ? 'Nieuwe playlist' : 'Lied toevoegen'}" aria-label="Toevoegen">${ico('plus')}</button></header>
-  <div class="toolbar"><div class="srow"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst" value="${esc(ui.q)}">
-  <select id="sort" aria-label="Sorteren"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option></select></div>
-  <div class="chips scroll" id="fchips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}</div></div>
-  <div id="list" class="list"></div>`;
-  $('#sort').value = ui.sort;
-  { const fc = $('#fchips'), on = $('.chip.on', fc); fc.scrollLeft = ui.chipX || 0; if (on && (on.offsetLeft + on.offsetWidth > fc.scrollLeft + fc.clientWidth || on.offsetLeft < fc.scrollLeft)) fc.scrollLeft = on.offsetLeft - 16; }
-  if (ui.filter === 'lists') { $('#sort').hidden = true; $('#q').placeholder = 'Zoek een playlist…'; }
-  const draw = () => {
-    openRow = null;
-    const q = ui.q.toLowerCase().trim();
-    if (ui.filter === 'lists') { $('#list').innerHTML = playlistsHtml(q); return; }
-    const f = ui.filter;
-    let list = S.songs.filter(s => inBank(s, f));
-    if (q) list = list.filter(s => (s.title + ' ' + s.artist + ' ' + s.number + ' ' + s.tags + ' ' + s.content + ' ' + (s.notes || '')).toLowerCase().includes(q));
-    list = sortedSongs(list);
-    $('#list').innerHTML = list.map(s => `<div class="swipe" data-id="${s.id}"><button class="swdel" tabindex="-1">${ico('trash', 20)}<br>Verwijderen</button><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${esc(s.number)}</span>
-      <div class="main"><div class="t">${esc(s.title || '(zonder titel)')}</div><div class="s">${esc([s.artist, songKey(s) && 'Toon ' + songKey(s), s.tempo && '♩ ' + s.tempo, s.tags].filter(Boolean).join(' · ') || '\u00a0')}</div></div>
-      ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${s.pdfId ? `<span class="tag">${ATTACH_LABEL[attachKind(s)].toUpperCase()}${s.pages ? ' · P. ' + pagesText(s.pages) : ''}</span>` : ''}${s.content ? '<span class="tag">♪</span>' : ''}</a></div>`).join('')
-      || `<div class="empty-state">${q ? 'Niets gevonden.' : f === 'afspraken' ? 'Nog geen muzikale afspraken.<br>Tik bovenin op <b>＋</b> om een PDF, foto of tekst toe te voegen.' : S.songs.length ? 'Hier staat nog niets.' : 'Nog geen liederen.<br>Tik bovenin op <b>＋</b> om te beginnen.'}</div>`;
-  };
-  $('#q').oninput = e => { ui.q = e.target.value; draw(); };
-  $$('[data-f]').forEach(b => b.onclick = () => { ui.chipX = $('#fchips').scrollLeft; ui.filter = b.dataset.f; VIEWS.songs(); });
-  $('#sort').onchange = e => { ui.sort = e.target.value; draw(); };
-  $('#fab').onclick = ui.filter === 'lists' ? newPlaylistDialog : addMenu; $('#impTop').onclick = pickAndImport; $('#metroTop').onclick = () => Metro.open(null);
-
-  // Een lied naar links vegen: de knop Verwijderen komt tevoorschijn
-  const OPEN = 112, list = $('#list');
+// Naar links vegen in een lijst: de rode knop Verwijderen komt tevoorschijn.
+// onDelete(el) vraagt het na en verwijdert; geeft true terug als het gebeurd is. after() tekent de lijst opnieuw.
+function swipeList(list, onDelete, after) {
+  const OPEN = 112;
   let openRow = null, sw = null, justSwiped = false;
   const setX = (el, x, anim) => { const r = el.querySelector('.row'); r.style.transition = anim ? '' : 'none'; r.style.transform = x ? `translateX(${x}px)` : ''; };
   const shut = el => { setX(el, 0, true); setTimeout(() => { if (openRow !== el && !(sw && sw.el === el)) el.classList.remove('sw'); }, 230); };
@@ -1886,15 +1861,53 @@ VIEWS.songs = () => {
     const del = e.target.closest('.swdel');
     if (justSwiped && !del) { e.preventDefault(); e.stopPropagation(); return; } // na vegen geen lied openen
     if (del) {
-      e.preventDefault(); const el = del.closest('.swipe'), s = songById(el.dataset.id); if (!s) return;
-      if (!await confirmDeleteSong(s)) { closeOpen(); return; }
-      await deleteSong(s); toast('Verwijderd');
-      $('.top h1 small').textContent = `${S.songs.length} in je bibliotheek`;
-      el.classList.add('gone'); setTimeout(draw, 220);
+      e.preventDefault(); const el = del.closest('.swipe');
+      if (!await onDelete(el)) { closeOpen(); return; }
+      openRow = null; el.classList.add('gone'); after();
       return;
     }
     if (openRow) { e.preventDefault(); e.stopPropagation(); closeOpen(); } // een open rij eerst dichtdoen
   }, true);
+  return { reset: () => { openRow = null; } };
+}
+VIEWS.songs = () => {
+  const F = { ...BANKS, lists: 'Playlists' };
+  ui.filter = OLD_BANK[ui.filter] || ui.filter; if (!F[ui.filter]) ui.filter = 'alle';
+  app.innerHTML = `<header class="top root"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><button class="icon" id="impTop" title="Bestanden toevoegen" aria-label="Bestanden toevoegen">${ico('import')}</button><button class="icon" id="fab" title="${ui.filter === 'lists' ? 'Nieuwe playlist' : 'Lied toevoegen'}" aria-label="Toevoegen">${ico('plus')}</button></header>
+  <div class="toolbar"><div class="srow"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst" value="${esc(ui.q)}">
+  <select id="sort" aria-label="Sorteren"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option></select></div>
+  <div class="chips scroll" id="fchips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}</div></div>
+  <div id="list" class="list"></div>`;
+  $('#sort').value = ui.sort;
+  { const fc = $('#fchips'), on = $('.chip.on', fc); fc.scrollLeft = ui.chipX || 0; if (on && (on.offsetLeft + on.offsetWidth > fc.scrollLeft + fc.clientWidth || on.offsetLeft < fc.scrollLeft)) fc.scrollLeft = on.offsetLeft - 16; }
+  if (ui.filter === 'lists') { $('#sort').hidden = true; $('#q').placeholder = 'Zoek een playlist…'; }
+  let swipe = null;
+  const draw = () => {
+    swipe?.reset();
+    const q = ui.q.toLowerCase().trim();
+    if (ui.filter === 'lists') { $('#list').innerHTML = playlistsHtml(q); return; }
+    const f = ui.filter;
+    let list = S.songs.filter(s => inBank(s, f));
+    if (q) list = list.filter(s => (s.title + ' ' + s.artist + ' ' + s.number + ' ' + s.tags + ' ' + s.content + ' ' + (s.notes || '')).toLowerCase().includes(q));
+    list = sortedSongs(list);
+    $('#list').innerHTML = list.map(s => `<div class="swipe" data-id="${s.id}"><button class="swdel" tabindex="-1">${ico('trash', 20)}<br>Verwijderen</button><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${esc(s.number)}</span>
+      <div class="main"><div class="t">${esc(s.title || '(zonder titel)')}</div><div class="s">${esc([s.artist, songKey(s) && 'Toon ' + songKey(s), s.tempo && '♩ ' + s.tempo, s.tags].filter(Boolean).join(' · ') || '\u00a0')}</div></div>
+      ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${s.pdfId ? `<span class="tag">${ATTACH_LABEL[attachKind(s)].toUpperCase()}${s.pages ? ' · P. ' + pagesText(s.pages) : ''}</span>` : ''}${s.content ? '<span class="tag">♪</span>' : ''}</a></div>`).join('')
+      || `<div class="empty-state">${q ? 'Niets gevonden.' : f === 'afspraken' ? 'Nog geen muzikale afspraken.<br>Tik bovenin op <b>＋</b> om een PDF, foto of tekst toe te voegen.' : S.songs.length ? 'Hier staat nog niets.' : 'Nog geen liederen.<br>Tik bovenin op <b>＋</b> om te beginnen.'}</div>`;
+  };
+  $('#q').oninput = e => { ui.q = e.target.value; draw(); };
+  $$('[data-f]').forEach(b => b.onclick = () => { ui.chipX = $('#fchips').scrollLeft; ui.filter = b.dataset.f; VIEWS.songs(); });
+  $('#sort').onchange = e => { ui.sort = e.target.value; draw(); };
+  $('#fab').onclick = ui.filter === 'lists' ? newPlaylistDialog : addMenu; $('#impTop').onclick = pickAndImport; $('#metroTop').onclick = () => Metro.open(null);
+
+  // Een lied of playlist naar links vegen: de knop Verwijderen komt tevoorschijn
+  swipe = swipeList($('#list'), async el => {
+    if (el.dataset.pl) return deletePlaylistAsk(el.dataset.pl);
+    const so = songById(el.dataset.id); if (!so || !await confirmDeleteSong(so)) return false;
+    await deleteSong(so); toast('Verwijderd');
+    $('.top h1 small').textContent = `${S.songs.length} in je bibliotheek`;
+    return true;
+  }, () => setTimeout(draw, 220));
   draw();
 };
 VIEWS.inbox = async () => {
@@ -2159,7 +2172,7 @@ function openViewer(ctx) {
         <button id="auto" class="${vs.auto ? 'on' : ''}" title="Automatisch scrollen" aria-label="Automatisch scrollen">${ico(vs.auto ? 'pause' : 'down')}</button>${vs.auto ? `<button id="sDown">−</button><span class="muted" style="min-width:18px;text-align:center">${S.settings.speed}</span><button id="sUp">+</button>` : ''}</div>
       ${(hasText || lyr) && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
       ${mapOf(song) === 'afspraken' ? `<div class="grp"><button id="mkPl" title="Maak een playlist van de liederen in deze liturgie">${ico('list', 20)} Playlist maken</button></div>` : ''}
-      ${vs.canSplit ? `<div class="grp"><button id="splitB" title="Staan er meerdere liederen in deze PDF? Knip ze los.">${ico('scissors', 20)} Opknippen</button></div>` : ''}
+      ${mapOf(song) === 'afspraken' && !pl ? `<div class="grp"><button id="delDoc" class="del" title="Deze afspraak verwijderen">${ico('trash', 20)} Verwijderen</button></div>` : ''}
       <div class="grp"><button id="fs" title="Volledig scherm" aria-label="Volledig scherm">${ico('expand')}</button></div>
       ${vs.steps && akk ? `<div class="grp"><button id="keep" title="Deze toonsoort vast opslaan" style="font-size:14px">💾 ${pl ? 'Bewaard in playlist' : 'Opslaan in ' + esc(sound || 'deze toon')}</button></div>` : ''}
       ${shape && akk ? `<span class="muted" style="font-size:13px">grepen in ${esc(shape)}</span>` : ''}</div>
@@ -2178,7 +2191,7 @@ function openViewer(ctx) {
     on('sUp', () => { S.settings.speed = Math.min(10, S.settings.speed + 1); saveSettings(); drawBar(); });
     on('mT', () => { vs.mode = 'text'; drawAll(); }); on('mP', () => { vs.mode = 'pdf'; drawAll(); });
     on('fs', toggleFullscreen);
-    on('splitB', () => go('#/split/' + song.id));
+    on('delDoc', async () => { if (!await confirmDeleteSong(song)) return; await deleteSong(song); toast('Verwijderd'); go('#/songs'); });
     on('mkPl', async () => { const b = $('#mkPl'); b.disabled = true; b.textContent = 'Zoeken…'; try { await liturgyPlaylist(song); } finally { if (alive) drawBar(); } });
     on('keep', async () => {
       if (pl) { toast('De toonsoort wordt al per playlist onthouden ✔'); return; }
@@ -2208,10 +2221,7 @@ function openViewer(ctx) {
     if (vs.mode === 'pdf' && song.pdfId) {
       body.innerHTML = `<div class="pdfwrap">${note ? `<div style="padding:0 8px">${note}</div>` : ''}<div id="pdfc"><div id="pages"></div></div></div>`;
       attachInk($('#pdfc'));
-      renderAttachment($('#pages'), song.pdfId, cleanup, song.pages).then(n => {
-        // meer dan één pagina: misschien een bundel met meerdere liederen, dan de knop ✂️ Opknippen tonen
-        if (alive && n > 1 && !song.pages && !vs.canSplit) { vs.canSplit = true; drawBar(); }
-      });
+      renderAttachment($('#pages'), song.pdfId, cleanup, song.pages);
     } else {
       body.innerHTML = `${note ? `<div class="postwrap">${note}</div>` : ''}<div class="sheet" id="sheet">${hasText || lyr ? renderSong(shapeText(), vs.chords) : `<div class="empty-state">Nog geen tekst. <a href="#/edit/${song.id}" style="color:var(--accent)">Tik hier om tekst toe te voegen.</a></div>`}</div>`;
       attachInk($('#sheet'));
@@ -2395,8 +2405,8 @@ function playlistsHtml(q = '') {
   const today = isoDate(new Date());
   const list = [...S.playlists].filter(p => !q || (p.name + ' ' + niceDate(p.date)).toLowerCase().includes(q)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const upcoming = list.filter(p => (p.date || '') >= today).reverse(), past = list.filter(p => (p.date || '') < today);
-  const row = p => `<a class="row" href="#/playlist/${p.id}"><span class="num" style="min-width:58px">${p.date ? new Date(p.date + 'T12:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : '—'}</span>
-    <div class="main"><div class="t">${esc(p.name)}</div><div class="s">${esc(niceDate(p.date))} · ${p.items.filter(i => i.type !== 'note').length} liederen</div></div></a>`;
+  const row = p => `<div class="swipe" data-pl="${p.id}"><button class="swdel" tabindex="-1">${ico('trash', 20)}<br>Verwijderen</button><a class="row" href="#/playlist/${p.id}" draggable="false"><span class="num" style="min-width:58px">${p.date ? new Date(p.date + 'T12:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : '—'}</span>
+    <div class="main"><div class="t">${esc(p.name)}</div><div class="s">${esc(niceDate(p.date))} · ${p.items.filter(i => i.type !== 'note').length} liederen</div></div></a></div>`;
   return `${upcoming.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Komend</h3>${upcoming.map(row).join('')}` : ''}${past.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Eerder</h3>${past.map(row).join('')}` : ''}${list.length ? '' : `<div class="empty-state">${S.playlists.length ? 'Niets gevonden.' : 'Nog geen playlists.<br>Tik bovenin op <b>＋</b> om er een te maken.'}</div>`}`;
 }
 function newPlaylistDialog() {
@@ -2406,9 +2416,19 @@ function newPlaylistDialog() {
   $('#pn', m).select();
   $('#pOk', m).onclick = async () => { const p = { id: uid(), name: $('#pn', m).value.trim() || 'Playlist', date: $('#pd', m).value, items: [], notes: '', created: Date.now() }; await savePlaylist(p); closeModal(); go('#/playlist/' + p.id); };
 }
+// Playlist verwijderen, na een vraag. De liederen zelf blijven bewaard.
+async function deletePlaylistAsk(id, before = () => { }) {
+  const pl = S.playlists.find(p => p.id === id); if (!pl) return false;
+  if (!await confirmBox('Playlist verwijderen?', `“${pl.name}” wordt verwijderd. De liederen zelf blijven bewaard.`, 'Verwijderen')) return false;
+  before(); await DB.del('playlists', pl.id); S.playlists = S.playlists.filter(p => p.id !== pl.id); toast('Playlist verwijderd');
+  return true;
+}
 VIEWS.playlists = () => {
-  app.innerHTML = `<header class="top root"><h1>Playlists</h1><button class="icon" id="fab" title="Nieuwe playlist" aria-label="Nieuwe playlist">${ico('plus')}</button></header><div class="list" style="padding-top:12px">${playlistsHtml()}</div>`;
+  app.innerHTML = `<header class="top root"><h1>Playlists</h1><button class="icon" id="fab" title="Nieuwe playlist" aria-label="Nieuwe playlist">${ico('plus')}</button></header><div class="list" id="plList" style="padding-top:12px"></div>`;
+  const swipe = swipeList($('#plList'), el => deletePlaylistAsk(el.dataset.pl), () => setTimeout(draw, 220));
+  const draw = () => { swipe.reset(); $('#plList').innerHTML = playlistsHtml() + (S.playlists.length ? '<p class="muted" style="font-size:13px;text-align:center;margin:16px 0 0">Veeg een playlist naar links om hem te verwijderen.</p>' : ''); };
   $('#fab').onclick = newPlaylistDialog;
+  draw();
 };
 /* ---------- Playlist delen: WhatsApp, e-mail, kopiëren, of met bladmuziek ---------- */
 function playlistText(pl) {
@@ -2525,8 +2545,7 @@ VIEWS.playlist = id => {
   $('#share').onclick = () => sharePlaylist(pl);
   $('#dup').onclick = async () => { const c = { ...structuredClone(pl), id: uid(), name: pl.name + ' (kopie)', date: nextSunday(), created: Date.now() }; await savePlaylist(c); go('#/playlist/' + c.id); };
   $('#del').onclick = async () => {
-    if (!await confirmBox('Playlist verwijderen?', `“${pl.name}” wordt verwijderd. De liederen zelf blijven bewaard.`, 'Verwijderen')) return;
-    removed = true; await DB.del('playlists', pl.id); S.playlists = S.playlists.filter(p => p.id !== pl.id); go('#/playlists');
+    if (await deletePlaylistAsk(pl.id, () => { removed = true; })) go('#/playlists'); // removed: daarna niet meer opslaan
   };
   draw();
 };
@@ -3105,7 +3124,7 @@ VIEWS.more = async () => {
       <p class="muted" id="stats" style="font-size:13px;margin-bottom:0"></p></div>
     <div class="card"><h3>💡 Tips</h3><ul style="margin:0;padding-left:20px">
       <li>PDF uit WhatsApp of e-mail? Houd het bericht ingedrukt, kies <b>Delen</b> (niet <i>Openen met</i>) en dan <b>Liedboek</b>. Daarna kies je de map.</li>
-      <li>Eén PDF met meerdere liederen? Vink bij toevoegen <b>Hier staan meerdere liederen in</b> aan, of open hem en tik op <b>✂️ Opknippen</b>.</li>
+      <li>Eén PDF met meerdere liederen? Vink bij toevoegen <b>Hier staan meerdere liederen in</b> aan, of open hem, tik op het potlood (Bewerken) en dan op <b>Opknippen in losse liederen</b>.</li>
       <li>Tik in een lied op een akkoord om te zien hoe je het speelt.</li>
       <li>✍️ in een lied: schrijf met je S Pen op het blad. De knop op de pen is de gum.</li>
       <li>🗒️ in een lied: een post-it. Typ erop of schrijf erop met je S Pen.</li>
