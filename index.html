@@ -572,7 +572,9 @@ function setMap(s, m) {
 }
 // Bij importeren: de gekozen map, of 'auto': met nummer → Opwekking (tekst: Akkoorden), zonder → Muziek (tekst: Overig)
 const importMap = (map, number, isText) => map !== 'auto' && MAPS.includes(map) ? map : number ? (isText ? 'opwAk' : 'opwBl') : (isText ? 'overig' : 'muziek');
-function inBank(s, f) { return f === 'alle' || mapOf(s) === f; }
+// Mappen die je bij Meer hebt uitgezet, zie je niet op het beginscherm en ook niet bij Alle
+const shownMap = m => !(S.settings.hideMaps || []).includes(m);
+function inBank(s, f) { return f === 'alle' ? shownMap(mapOf(s)) : mapOf(s) === f; }
 // De map die nu open staat bij Liederen (voor de standaardkeuze bij toevoegen)
 const currentFolder = () => (location.hash.slice(2) || 'songs').split('/')[0] === 'songs' && MAPS.includes(ui.filter) ? ui.filter : '';
 const normNum = n => String(n ?? '').trim().replace(/^0+(?=\d)/, '');
@@ -1771,9 +1773,9 @@ function confirmBox(title, text, yes = 'Ja', no = 'Annuleren', stack = false) {
   });
 }
 function songPicker(onPick) {
-  let bank = localStorage.getItem('liedboek-kiesbank'); bank = OLD_BANK[bank] || bank; if (!BANKS[bank]) bank = 'alle';
+  let bank = localStorage.getItem('liedboek-kiesbank'); bank = OLD_BANK[bank] || bank; if (!BANKS[bank] || !shownMap(bank)) bank = 'alle';
   const m = modal(`<div class="pickhead"><h2>Liederen kiezen</h2>
-    <div class="chips scroll" id="pBanks">${Object.keys(BANKS).map(f => `<button class="chip" data-b="${f}">${BANKS[f]}</button>`).join('')}</div>
+    <div class="chips scroll" id="pBanks">${Object.keys(BANKS).filter(f => f === 'alle' || shownMap(f)).map(f => `<button class="chip" data-b="${f}">${BANKS[f]}</button>`).join('')}</div>
     <input type="search" id="pq" placeholder="Zoek op titel, of tik nummers: 365 449 311" enterkeyhint="done" autocomplete="off" style="margin-top:8px">
     <div id="pMsg" class="pmsg" hidden></div><div id="pSel" class="chips psel" hidden></div></div>
     <div id="plist"></div>
@@ -1936,6 +1938,7 @@ function swipeList(list, onDelete, after) {
 }
 VIEWS.songs = () => {
   const F = { ...BANKS, lists: 'Playlists' };
+  for (const k of Object.keys(F)) if (k !== 'alle' && !shownMap(k)) delete F[k];
   ui.filter = OLD_BANK[ui.filter] || ui.filter; if (!F[ui.filter]) ui.filter = 'alle';
   app.innerHTML = `<header class="top root"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><a class="icon" id="chordTop" href="#/chords" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek">${ico('grips')}</a><button class="icon" id="impTop" title="Bestanden toevoegen" aria-label="Bestanden toevoegen">${ico('import')}</button><button class="icon" id="fab" title="${ui.filter === 'lists' ? 'Nieuwe playlist' : 'Lied toevoegen'}" aria-label="Toevoegen">${ico('plus')}</button></header>
   <div class="toolbar"><div class="srow"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst" value="${esc(ui.q)}">
@@ -1959,7 +1962,7 @@ VIEWS.songs = () => {
     $('#list').innerHTML = list.map(s => `<div class="swipe" data-id="${s.id}"><button class="swdel" tabindex="-1">${ico('trash', 20)}<br>Verwijderen</button><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${esc(s.number)}</span>
       <div class="main"><div class="t">${esc(s.title || '(zonder titel)')}</div><div class="s">${esc([s.artist, songKey(s) && 'Toon ' + songKey(s), s.tempo && '♩ ' + s.tempo, s.tags].filter(Boolean).join(' · ') || '\u00a0')}</div></div>
       ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${s.pdfId ? `<span class="tag">${ATTACH_LABEL[attachKind(s)].toUpperCase()}${s.pages ? ' · P. ' + pagesText(s.pages) : ''}</span>` : ''}${s.content ? '<span class="tag">♪</span>' : ''}</a></div>`).join('')
-      || `<div class="empty-state">${q ? 'Niets gevonden.' : f === 'afspraken' ? 'Nog geen muzikale afspraken.<br>Tik bovenin op <b>＋</b> om een PDF, foto of tekst toe te voegen.' : S.songs.length ? 'Hier staat nog niets.' : 'Nog geen liederen.<br>Tik bovenin op <b>＋</b> om te beginnen.'}</div>`;
+      || `<div class="empty-state">${q ? 'Niets gevonden.' + ((S.settings.hideMaps || []).length ? '<br><small>Sommige mappen staan uit. Dat pas je aan bij <b>Meer → Mappen op het beginscherm</b>.</small>' : '') : f === 'afspraken' ? 'Nog geen muzikale afspraken.<br>Tik bovenin op <b>＋</b> om een PDF, foto of tekst toe te voegen.' : S.songs.length ? 'Hier staat nog niets.' : 'Nog geen liederen.<br>Tik bovenin op <b>＋</b> om te beginnen.'}</div>`;
   };
   $('#q').oninput = e => { ui.q = e.target.value; draw(); };
   $$('[data-f]').forEach(b => b.onclick = () => { ui.chipX = $('#fchips').scrollLeft; ui.filter = b.dataset.f; VIEWS.songs(); });
@@ -3180,6 +3183,9 @@ VIEWS.more = async () => {
       </ol>
       <p class="muted" style="font-size:13px;margin-bottom:0">Of kopieer een lied uit de Opwekking-app en kies <b>Tekst plakken</b>. Liederen zijn auteursrechtelijk beschermd: gebruik alleen wat je zelf hebt gekocht of mag gebruiken.</p>
       <div class="row-actions"><a class="btn sec" href="https://shop.opwekking.nl/categorie/muziek/bladmuziek/gitaarakkoorden/downloads-voor-apps/" target="_blank" rel="noopener">Naar Opwekking-shop ↗</a></div></div>
+    <div class="card" id="mapsCard"><h3>📁 Mappen op het beginscherm</h3>
+      <p class="muted" style="margin:0 0 6px;font-size:14px">Kies welke mappen je bij Liederen ziet. Wat uit staat zie je ook niet bij <b>Alle</b>. Er wordt niets verwijderd: zet een map weer aan en alles is terug.</p>
+      ${[...MAPS, 'lists'].map(m => `<label class="pick setrow" style="padding:10px 0;${m === 'lists' ? 'padding-bottom:0' : 'border-bottom:.5px solid var(--line)'}"><span>${m === 'lists' ? 'Playlists' : BANKS[m]} <span class="muted" style="font-size:13px">${m === 'lists' ? S.playlists.length : S.songs.filter(x => mapOf(x) === m).length}</span></span><input type="checkbox" class="switch" data-map="${m}" ${shownMap(m) ? 'checked' : ''}></label>`).join('')}</div>
     <div class="card"><h3>🎨 Weergave en stylus</h3>
       <label class="pick setrow"><span><b>Zangersweergave</b><br><span class="muted" style="font-size:14px">Alleen de tekst, zonder akkoorden. Zet dit aan op de tablet of telefoon van een zanger. In een lied kun je met <b>Akk</b> toch even de akkoorden zien.</span></span><input type="checkbox" class="switch" id="sZang"></label>
       <div class="grid2"><div><label class="f">Thema</label><select id="sTheme"><option value="auto">Automatisch</option><option value="light">Licht</option><option value="dark">Donker (podium)</option></select></div>
@@ -3213,6 +3219,11 @@ VIEWS.more = async () => {
   $('#sTheme').onchange = e => { st.theme = e.target.value; saveSettings(); };
   $('#sAcc').onchange = e => { st.accidentals = e.target.value; saveSettings(); };
   $('#sFinger').onchange = e => { st.finger = e.target.value; saveSettings(); };
+  $$('[data-map]').forEach(c => c.onchange = () => {
+    const off = $$('[data-map]').filter(x => !x.checked).map(x => x.dataset.map);
+    if (MAPS.every(m => off.includes(m))) { c.checked = true; return toast('Laat minstens één map met liederen aan'); }
+    st.hideMaps = off; saveSettings();
+  });
   $('#sZang').checked = !!st.zang;
   $('#sZang').onchange = e => { st.zang = e.target.checked; saveSettings(); toast(st.zang ? 'Zangersweergave aan: liederen zonder akkoorden 🎤' : 'Zangersweergave uit: akkoorden weer zichtbaar'); };
   $('#sFont').oninput = e => { st.font = +e.target.value; $('#fv').textContent = st.font + 'px'; saveSettings(); };
