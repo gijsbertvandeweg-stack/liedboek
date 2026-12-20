@@ -129,6 +129,21 @@ body.full nav.tabs{display:none}
 .rchips input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
 .pdfwrap{max-width:1000px;margin:0 auto;padding:8px 8px 40vh}
 .pdfpage{width:100%;display:block;margin:0 auto 10px;background:#fff;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.15)}
+[hidden]{display:none!important}
+/* bundel-PDF opknippen */
+.sp-group{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:10px;margin-bottom:12px}
+.sp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.sp-head .sp-n{font-weight:700;color:var(--accent);min-width:54px}
+.sp-head input[type=text]{width:auto;margin:0}
+.sp-head input[type=text].sp-num{width:80px;flex:none}
+.sp-head input[type=text].sp-title{flex:1;min-width:170px}
+.sp-head .sp-pp{font-size:13px}
+.sp-pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.sp-pg{position:relative;display:block;width:100%;padding:0;border:3px solid var(--line);border-radius:10px;background:#fff;overflow:hidden;cursor:pointer}
+.sp-pg.start{border-color:var(--accent)}
+.sp-pg img,.sp-pg .ph{display:block;width:100%;height:auto;background:#eef0f4}
+.sp-pg .sp-lab{position:absolute;left:0;right:0;bottom:0;padding:5px 6px;font-size:12px;font-weight:600;text-align:left;background:rgba(255,255,255,.94);color:#333}
+.sp-pg.start .sp-lab{background:var(--accent);color:#fff}
 .playfoot{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:8px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);z-index:6}
 .playfoot button{flex:1;border:0;background:var(--accent-soft);color:var(--accent);border-radius:12px;padding:10px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .playfoot .pos{flex:none;color:var(--muted);font-size:14px}
@@ -851,7 +866,19 @@ async function storeFile(file) {
   await DB.put('files', { id, name: file.name, type: file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : ''), data });
   return { id, data };
 }
-async function renderAttachment(el, fileId, cleanupList) {
+// Een lied kan een deel van een PDF zijn (een opgeknipte bundel): song.pages = [van, tot]
+function clampRange(r, n) { if (!r) return [1, n]; const a = Math.max(1, Math.min(n, +r[0] || 1)); return [a, Math.max(a, Math.min(n, +r[1] || a))]; }
+function parsePages(v) { const m = String(v || '').match(/^\s*(?:p(?:ag(?:ina)?)?\.?\s*)?(\d{1,4})\s*(?:(?:-|–|t\/m|tot)\s*(\d{1,4}))?\s*$/i); if (!m) return null; const a = +m[1], b = m[2] ? +m[2] : a; return a >= 1 && b >= a ? [a, b] : null; }
+const pagesText = r => r ? (r[1] > r[0] ? `${r[0]}–${r[1]}` : `${r[0]}`) : '';
+// Pagina's zetten; de vingerafdruk krijgt het paginabereik erbij, zodat delen van hetzelfde bestand niet als 'dubbel' gelden
+function setPages(s, r) {
+  if (r) s.pages = r; else delete s.pages;
+  if (s.srcHashes) s.srcHashes = s.srcHashes.map(h => h.split('#')[0] + (r ? `#p${r[0]}-${r[1]}` : ''));
+  return s;
+}
+// Het bestand alleen weggooien als geen ander lied het nog gebruikt (opgeknipte liederen delen één PDF)
+async function releaseFile(song) { if (song.pdfId && !S.songs.some(x => x.id !== song.id && x.pdfId === song.pdfId)) await DB.del('files', song.pdfId); }
+async function renderAttachment(el, fileId, cleanupList, range) {
   el.innerHTML = '<div class="pad muted">Laden…</div>';
   try {
     const f = await DB.get('files', fileId); if (!f) throw new Error('bestand niet gevonden');
@@ -870,21 +897,28 @@ async function renderAttachment(el, fileId, cleanupList) {
     el.innerHTML = '';
     const w = Math.min(el.clientWidth || 800, 1000);
     try {
-      for (let p = 1; p <= pdf.numPages; p++) {
+      if (range && range[0] > pdf.numPages) throw new Error(`pagina ${range[0]} bestaat niet, deze PDF heeft ${pdf.numPages} pagina's. Pas het aan bij ✏️ Bewerken`);
+      const [from, to] = clampRange(range, pdf.numPages);
+      for (let p = from; p <= to; p++) {
         if (!el.isConnected) return;
         const page = await pdf.getPage(p); const v1 = page.getViewport({ scale: 1 });
         const vp = page.getViewport({ scale: (w / v1.width) * Math.min(window.devicePixelRatio || 1, 3) });
         const c = document.createElement('canvas'); c.className = 'pdfpage'; c.width = vp.width; c.height = vp.height; el.appendChild(c);
         await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
       }
+      return pdf.numPages;
     } finally { pdf.destroy(); } // geheugen vrijgeven: de pagina's staan al op het scherm
   } catch (e) { el.innerHTML = `<div class="pad err">Bestand kon niet geladen worden (${esc(e.message)}).</div>`; }
 }
-async function pdfToText(buf) {
+async function pdfToText(buf, range) {
   await loadPdfJs();
-  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise; const pages = [];
-  try { // bij veel PDF's achter elkaar moet elk document weer worden vrijgegeven, anders loopt het geheugen vol
-  for (let p = 1; p <= pdf.numPages; p++) {
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
+  // bij veel PDF's achter elkaar moet elk document weer worden vrijgegeven, anders loopt het geheugen vol
+  try { const [a, b] = clampRange(range, pdf.numPages); return await pdfDocText(pdf, a, b); } finally { pdf.destroy(); }
+}
+async function pdfDocText(pdf, from, to) {
+  const pages = [];
+  for (let p = from; p <= to; p++) {
     const page = await pdf.getPage(p); const tc = await page.getTextContent();
     const items = tc.items.filter(i => i.str && i.str.trim()); if (!items.length) continue;
     const cws = items.filter(i => i.str.length >= 3 && i.width > 0).map(i => i.width / i.str.length).sort((a, b) => a - b);
@@ -912,7 +946,6 @@ async function pdfToText(buf) {
     });
     pages.push(lines.join('\n'));
   }
-  } finally { pdf.destroy(); }
   return pages.join('\n\n');
 }
 /* ---------- Zip-bestanden: Word, een OnSong-backup of een ingepakte map ----------
@@ -1205,17 +1238,21 @@ async function importDialog(list) {
   // Gemengd (met en zonder nummer, of tekst én PDF's, of een OnSong-backup): dan ook 'Automatisch' aanbieden
   const mixed = !!onsong.length || (nums > 0 && nums < use.length) || (use.some(isTextKind) && !onlyText);
   const def = currentFolder() || (mixed ? 'auto' : nums ? (onlyText ? 'opwAk' : 'opwBl') : (onlyText ? 'overig' : 'muziek'));
+  const onePdf = use.length === 1 && use[0].kind === 'pdf' && !onsong.length;
   const m = modal(`<h2>Liederen toevoegen</h2>
     <p style="margin-top:0">${lines.join('<br>')}</p>
     ${skip ? `<p class="muted" style="margin-top:0;font-size:13px">${skip} ${skip === 1 ? 'bestand is' : 'bestanden zijn'} geen bladmuziek en ${skip === 1 ? 'wordt' : 'worden'} overgeslagen.</p>` : ''}
     ${onsong.length ? `<p class="muted" style="font-size:13px">Uit OnSong komen je liederen (PDF's en akkoorden) en je sets als playlists.</p>` : ''}
     ${mapChoiceHtml('oMap', def, mixed, 'Automatisch: met een Opwekking-nummer naar Opwekking Bladmuziek (tekst naar Opwekking Akkoorden). Zonder nummer naar Muziek (tekst naar Overig).')}
+    ${onePdf ? `<label class="pick"><input type="checkbox" id="oSplit"><span>Hier staan <b>meerdere liederen</b> in: daarna opknippen in losse liederen</span></label>` : ''}
     ${plainNum ? `<label class="pick"><input type="checkbox" id="oOpw" checked><span>Een los nummer aan het begin van de bestandsnaam is een <b>Opwekking-nummer</b></span></label>` : ''}
     ${kinds.pdf || onsong.length ? `<label class="pick"><input type="checkbox" id="oTxt" ${(kinds.pdf || 0) <= 20 && !onsong.length ? 'checked' : ''}><span>Akkoorden ook als tekst uit de PDF's halen, zodat je kunt transponeren${kinds.pdf > 20 || onsong.length ? ' (duurt bij veel bestanden een stuk langer)' : ''}</span></label>` : ''}
     <p class="muted" style="font-size:13px">Bestanden die er al in staan worden overgeslagen.${use.length + onsong.length > 50 ? ' Bij veel bestanden kan dit even duren: laat Liedboek open en het scherm aan.' : ''}</p>
     <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="oGo">Toevoegen</button></div>`);
   bindMapChoice(m, 'oMap');
-  $('#oGo', m).onclick = () => importFiles({ onsong, items: use, skipped: skipNames, opw: $('#oOpw', m) ? $('#oOpw', m).checked : true, extract: !!$('#oTxt', m)?.checked, map: $('input[name=oMap]:checked', m)?.value || def });
+  const sp = $('#oSplit', m), tx = $('#oTxt', m);
+  if (sp && tx) sp.onchange = () => { tx.closest('label').hidden = sp.checked; }; // opknippen haalt de tekst per lied op
+  $('#oGo', m).onclick = () => importFiles({ onsong, items: use, skipped: skipNames, opw: $('#oOpw', m) ? $('#oOpw', m).checked : true, extract: !!tx?.checked && !sp?.checked, map: $('input[name=oMap]:checked', m)?.value || def, split: !!sp?.checked });
 }
 // Keuze van de map (knoppen), bij toevoegen en plakken
 function mapChoiceHtml(name, def, withAuto, autoText) {
@@ -1242,7 +1279,11 @@ async function hashIndex(setProg) {
     const f = await DB.get('files', todo[i].pdfId), h = f?.data ? await sha256(f.data) : '';
     todo[i].srcHashes = h ? [h] : []; await saveSong(todo[i]);
   }
-  const map = new Map(); for (const s of S.songs) for (const h of s.srcHashes || []) map.set(h, s);
+  const map = new Map();
+  for (const s of S.songs) for (const h of s.srcHashes || []) {
+    map.set(h, s);
+    const i = h.indexOf('#p'); if (i > 0 && !map.has(h.slice(0, i) + '#split')) map.set(h.slice(0, i) + '#split', s); // deel van een opgeknipte bundel
+  }
   return map;
 }
 function looksLikeChords(txt) {
@@ -1256,10 +1297,10 @@ function goThen(h, fn) {
   if (location.hash === h) { route(); fn(); }
   else { window.addEventListener('hashchange', () => setTimeout(fn, 0), { once: true }); location.hash = h; }
 }
-async function importFiles({ onsong = [], items = [], skipped = [], opw = true, extract = false, map = 'auto' }) {
+async function importFiles({ onsong = [], items = [], skipped = [], opw = true, extract = false, map = 'auto', split = false }) {
   const setProg = progModal('Bezig met toevoegen…');
   await keepAwake();
-  const R = { made: [], linked: 0, dup: 0, lists: [], skipped: [...skipped] };
+  const R = { made: [], linked: 0, dup: 0, dupSongs: [], lists: [], skipped: [...skipped] };
   try {
     const hashes = await hashIndex(setProg);
     for (const o of onsong) {
@@ -1272,6 +1313,10 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
   } finally { wakeLock?.release?.(); wakeLock = null; }
   closeModal();
   const nSkip = R.skipped.length;
+  if (split) { // "Hier staan meerdere liederen in": meteen door naar opknippen
+    const s = R.made.find(x => x.pdfId && attachKind(x) === 'pdf') || R.dupSongs.find(x => x.pdfId && !x.pages && attachKind(x) === 'pdf');
+    if (s) { toast(R.made.includes(s) ? 'Toegevoegd ✔ Nu opknippen' : 'Deze PDF stond er al in. Nu opknippen', 3000); return go('#/split/' + s.id); }
+  }
   if (R.made.length === 1 && !R.linked && !R.lists.length && !R.dup && !nSkip) { toast('Toegevoegd ✔'); return go('#/song/' + R.made[0].id); }
   if (R.skipped.length) console.info('Overgeslagen:', R.skipped);
   const parts = [];
@@ -1289,10 +1334,11 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
 // Eén los bestand (of een bestand uit een zip) toevoegen
 async function importOne(it, hashes, R, opw, extract, map = 'auto') {
   const kind = it.kind, f = await it.load(), buf = await f.arrayBuffer(), hash = await sha256(buf);
-  if (hash && hashes.has(hash)) { // staat er al in: wel het label van de map (bijv. "kerst") erbij zetten
-    const ex = hashes.get(hash), has = String(ex.tags || '').toLowerCase().split(/\s*,\s*/);
+  const ex0 = hash ? hashes.get(hash) || hashes.get(hash + '#split') : null;
+  if (ex0) { // staat er al in (eventueel opgeknipt): wel het label van de map (bijv. "kerst") erbij zetten
+    const ex = ex0, has = String(ex.tags || '').toLowerCase().split(/\s*,\s*/);
     if (it.tag && !has.includes(it.tag)) { ex.tags = [ex.tags, it.tag].filter(Boolean).join(', '); await saveSong(ex); }
-    R.dup++; return;
+    R.dup++; R.dupSongs?.push(ex); return;
   }
   const meta = parseSongName(it.name, opw), tags = [meta.tag, it.tag].filter(Boolean).join(', ');
   const text = kind === 'text' ? new TextDecoder().decode(buf) : kind === 'docx' ? await docxTextOrNull(buf) : null;
@@ -1482,7 +1528,7 @@ function songPicker(onPick) {
   const NUMS = /^[\d\s,;.+\/-]*\d[\d\s,;.+\/-]*$/;
   const tokens = q => q.split(/\D+/).filter(Boolean).map(normNum);
   const byNum = (t, f) => S.songs.filter(s => normNum(s.number) === t && inBank(s, f));
-  const tagOf = s => [MAP_SHORT[mapOf(s)], s.pdfId ? ATTACH_LABEL[attachKind(s)] : s.content ? 'Tekst' : ''].filter(Boolean).join(' · ');
+  const tagOf = s => [MAP_SHORT[mapOf(s)], s.pdfId ? ATTACH_LABEL[attachKind(s)] + (s.pages ? ' p. ' + pagesText(s.pages) : '') : s.content ? 'Tekst' : ''].filter(Boolean).join(' · ');
   const commit = () => { pending.forEach(id => { if (!chosen.includes(id)) chosen.push(id); }); pending = []; };
   const all = () => [...chosen, ...pending.filter(id => !chosen.includes(id))];
   const drawSel = () => {
@@ -1552,8 +1598,8 @@ function route() {
   closeModal();
   const [view, ...args] = (location.hash.slice(2) || 'songs').split('/');
   const fn = VIEWS[view] || VIEWS.songs;
-  document.body.classList.toggle('full', ['song', 'play', 'edit'].includes(view));
-  const tab = { playlist: 'playlists', note: 'notes', chords: 'more', inbox: 'songs' }[view] || view;
+  document.body.classList.toggle('full', ['song', 'play', 'edit', 'split'].includes(view));
+  const tab = { playlist: 'playlists', note: 'notes', chords: 'more', inbox: 'songs', split: 'songs' }[view] || view;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
   window.scrollTo(0, 0);
   fn(...args.map(decodeURIComponent));
@@ -1588,7 +1634,7 @@ VIEWS.songs = () => {
     list = sortedSongs(list);
     $('#list').innerHTML = list.map(s => `<div class="swipe" data-id="${s.id}"><button class="swdel" tabindex="-1">🗑<br>Verwijderen</button><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${esc(s.number)}</span>
       <div class="main"><div class="t">${esc(s.title || '(zonder titel)')}</div><div class="s">${esc([s.artist, songKey(s) && 'Toon ' + songKey(s), s.tempo && '♩ ' + s.tempo, s.tags].filter(Boolean).join(' · ') || '\u00a0')}</div></div>
-      ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${s.pdfId ? `<span class="tag">${ATTACH_LABEL[attachKind(s)].toUpperCase()}</span>` : ''}${s.content ? '<span class="tag">♪</span>' : ''}</a></div>`).join('')
+      ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${s.pdfId ? `<span class="tag">${ATTACH_LABEL[attachKind(s)].toUpperCase()}${s.pages ? ' · P. ' + pagesText(s.pages) : ''}</span>` : ''}${s.content ? '<span class="tag">♪</span>' : ''}</a></div>`).join('')
       || `<div class="empty-state">${q ? 'Niets gevonden.' : f === 'afspraken' ? 'Nog geen muzikale afspraken.<br>Tik op <b>＋</b> om een PDF, foto of tekst toe te voegen.' : S.songs.length ? 'Hier staat nog niets.' : 'Nog geen liederen.<br>Tik op <b>＋</b> om te beginnen.'}</div>`;
   };
   $('#q').oninput = e => { ui.q = e.target.value; draw(); };
@@ -1649,6 +1695,176 @@ VIEWS.inbox = async () => {
   if (files.length) importDialog(files); else if (texts.length) pasteDialog(texts.join('\n\n')); else toast('Er is niets ontvangen');
 };
 
+/* ---------- Bundel-PDF opknippen in losse liederen ---------- */
+// Kijkt naar de tekst bovenaan een pagina: een grote kop betekent meestal dat daar een lied begint
+function guessPageTitle(tc, v) {
+  const items = (tc.items || []).filter(i => i.str && i.str.trim());
+  if (!items.length) return { text: false, titled: false, title: '', number: '' };
+  const size = i => Math.hypot(i.transform[2], i.transform[3]) || i.height || 0;
+  const sizes = items.map(size).sort((a, b) => a - b), med = sizes[Math.floor(sizes.length / 2)] || 1;
+  const top = items.map(i => { const [x, y] = v.convertToViewportPoint(i.transform[4], i.transform[5]); return { i, s: size(i), x, y }; })
+    .filter(o => o.y < v.height * 0.4).sort((a, b) => a.y - b.y || a.x - b.x);
+  const join = list => { let s = '', end = null; for (const o of list.sort((a, b) => a.x - b.x)) { if (end !== null && o.x - end > o.s * 0.15 && !s.endsWith(' ') && !o.i.str.startsWith(' ')) s += ' '; s += o.i.str; end = o.x + (o.i.width || 0); } return s.replace(/\s+/g, ' ').trim(); };
+  const topText = top.map(o => o.i.str).join(' ');
+  const opw = topText.match(/\b(?:opwekking|opw)\.?\s*(?:nr\.?|nummer)?\s*0*(\d{1,4})\b/i);
+  let title = '', number = opw ? String(+opw[1]) : '', titled = !!opw;
+  if (top.length) {
+    const max = Math.max(...top.map(o => o.s));
+    if (max >= med * 1.25) { // de regel met de grootste letters bovenaan
+      const big = top.filter(o => o.s >= max * 0.9), y0 = big[0].y;
+      title = join(big.filter(o => Math.abs(o.y - y0) < max * 0.8)); titled = true;
+    }
+  }
+  title = title.replace(/^(?:opwekking|opw)\.?\s*(?:nr\.?|nummer)?\s*0*\d{1,4}\s*[-–.:)]?\s*/i, '');
+  const lead = title.match(/^0*(\d{1,4})\s*[-–.:)]?\s+(?=\p{L})/u); // "733 Groot is uw trouw"
+  if (lead) { number ||= String(+lead[1]); title = title.slice(lead[0].length); }
+  return { text: true, titled, title: title.slice(0, 90).trim(), number };
+}
+VIEWS.split = async id => {
+  const song = songById(id), back = song ? '#/song/' + song.id : '#/songs';
+  app.innerHTML = `<header class="top"><a class="icon plain" href="${back}" aria-label="Terug">✕</a><h1>✂️ Opknippen<small>${song ? esc(song.title) : ''}</small></h1><button class="btn" id="spGo" disabled>Knippen</button></header>
+    <div class="wrap" id="spWrap"><p class="muted" id="spMsg">Pagina's laden…</p></div>`;
+  const msg = t => { const el = $('#spMsg'); if (el) el.textContent = t; };
+  if (!song || !song.pdfId || attachKind(song) !== 'pdf') return msg('Alleen een lied met een PDF kun je opknippen.');
+  let alive = true, pdf = null; const urls = [];
+  cleanup.push(() => { alive = false; try { pdf?.destroy(); } catch { } urls.forEach(u => URL.revokeObjectURL(u)); });
+  const f = await DB.get('files', song.pdfId);
+  if (!alive) return; if (!f?.data) return msg('Het bestand is niet gevonden.');
+  try { await loadPdfJs(); pdf = await pdfjsLib.getDocument({ data: new Uint8Array(f.data.slice(0)) }).promise; }
+  catch (e) { return alive && msg('De PDF kon niet geopend worden (' + e.message + ').'); }
+  if (!alive) { pdf.destroy(); return; }
+  const [from, to] = clampRange(song.pages, pdf.numPages);
+  if (to <= from) return msg('Hier staat maar één pagina in: er valt niets op te knippen.');
+  const pages = []; for (let p = from; p <= to; p++) pages.push(p);
+
+  // 1. Elke pagina lezen: waar begint een lied, en hoe heet het?
+  const P = {};
+  for (const p of pages) {
+    msg(`Pagina's bekijken… ${p - from + 1} van ${pages.length}`);
+    try {
+      const page = await pdf.getPage(p), v = page.getViewport({ scale: 1 });
+      P[p] = { w: v.width, h: v.height, ...guessPageTitle(await page.getTextContent().catch(() => ({ items: [] })), v) };
+    } catch (e) { if (!alive) return; P[p] = { w: 595, h: 842, text: false, titled: false, title: '', number: '' }; }
+    if (!alive) return;
+  }
+  const withText = pages.filter(p => P[p].text).length, titled = pages.filter(p => P[p].titled);
+  // Duidelijke koppen op sommige pagina's (niet op alle): die pagina's beginnen een lied. Anders: elke pagina een eigen lied.
+  const useTitles = withText >= pages.length * 0.6 && titled.length >= 2 && titled.length < pages.length;
+  const starts = new Set(useTitles ? [from, ...titled] : pages);
+  const fallback = ['opwAk', 'opwBl'].includes(mapOf(song)) ? 'muziek' : mapOf(song);
+  const defMap = pages.some(p => P[p].number) ? 'auto' : mapOf(song);
+  const inLists = S.playlists.filter(p => p.items.some(i => i.songId === song.id));
+  const ownStuff = hasPostit(song) || Object.values(song.ink || {}).some(a => a?.length);
+
+  $('#spWrap').innerHTML = `<p style="margin-top:0">Tik op de pagina waar een <b>nieuw lied begint</b>. Tik nog eens om die pagina bij het lied ervoor te voegen.</p>
+    <p class="muted" style="margin-top:0;font-size:14px">${withText ? (useTitles ? 'Ik heb al gekeken waar de liederen beginnen en de titels ingevuld. Controleer het even.' : 'Nu is elke pagina een eigen lied. Hoort een pagina bij het lied ervoor? Tik erop.') : 'In deze PDF staat geen leesbare tekst (een scan): elke pagina is nu een eigen lied. Vul de titels zelf in.'}</p>
+    <div id="spList"></div>
+    <div class="card"><p style="margin-top:0"><b id="spCount"></b></p>
+      ${mapChoiceHtml('spMap', defMap, true, `Automatisch: met een Opwekking-nummer naar Opwekking Akkoorden of Bladmuziek (wat erbij past), anders naar ${BANKS[fallback]}.`)}
+      <label class="pick"><input type="checkbox" id="spTxt" ${pages.length <= 60 ? 'checked' : ''}><span>Akkoorden ook als tekst uit de PDF halen, zodat je kunt transponeren</span></label>
+      <label class="pick"><input type="checkbox" id="spPl"><span>Ook als <b>playlist</b> opslaan, in deze volgorde</span></label>
+      <div class="grid2" id="spPlBox" hidden><div><label class="f">Naam playlist</label><input type="text" id="spPlName" value="${esc(song.title)}"></div><div><label class="f">Datum</label><input type="date" id="spPlDate" value="${nextSunday()}"></div></div>
+      <label class="pick"><input type="checkbox" id="spKeep"><span>De hele PDF ook als één geheel laten staan</span></label>
+      ${inLists.length ? `<p class="muted" style="font-size:13px">De hele PDF staat in ${inLists.length === 1 ? 'de playlist' : 'de playlists'} ${inLists.map(p => '<b>' + esc(p.name) + '</b>').join(', ')}. Daar komen de losse liederen voor in de plaats (behalve als je de hele PDF laat staan).</p>` : ''}
+      ${ownStuff ? '<p class="muted" style="font-size:13px">Let op: je post-it en wat je op de hele PDF hebt geschreven gaan niet mee naar de losse liederen. Laat de hele PDF staan als je dat wilt bewaren.</p>' : ''}
+    </div>
+    <div class="actions" style="margin-bottom:40px"><a class="btn sec" href="${back}">Annuleren</a><button class="btn" id="spGo2" disabled>✂️ Knippen</button></div>`;
+  bindMapChoice($('#spWrap'), 'spMap');
+  $('#spPl').onchange = e => { $('#spPlBox').hidden = !e.target.checked; };
+
+  // 2. Pagina-tegels en kopjes (titel en nummer per lied)
+  const card = {}, head = {};
+  for (const p of pages) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sp-pg'; b.dataset.p = p;
+    b.innerHTML = `<div class="ph" style="aspect-ratio:${P[p].w} / ${P[p].h}"></div><span class="sp-lab"></span>`; card[p] = b;
+  }
+  const headEl = p => head[p] ||= (() => {
+    const d = document.createElement('div'); d.className = 'sp-head';
+    d.innerHTML = `<span class="sp-n"></span><input type="text" class="sp-num" inputmode="numeric" placeholder="Nr." aria-label="Opwekking-nummer"><input type="text" class="sp-title" aria-label="Titel"><span class="muted sp-pp"></span>`;
+    d.querySelector('.sp-num').value = P[p].number || ''; d.querySelector('.sp-title').value = P[p].title || ''; return d;
+  })();
+  const groupsNow = () => { const g = []; for (const p of pages) { if (starts.has(p) || !g.length) g.push([p]); else g[g.length - 1].push(p); } return g; };
+  const draw = () => {
+    const groups = groupsNow(), frag = document.createDocumentFragment();
+    groups.forEach((g, k) => {
+      const box = document.createElement('div'); box.className = 'sp-group';
+      const h = headEl(g[0]); h.querySelector('.sp-n').textContent = 'Lied ' + (k + 1);
+      h.querySelector('.sp-title').placeholder = `${song.title} – deel ${k + 1}`;
+      h.querySelector('.sp-pp').textContent = g.length > 1 ? `pagina ${g[0]}–${g[g.length - 1]}` : `pagina ${g[0]}`;
+      const grid = document.createElement('div'); grid.className = 'sp-pages';
+      g.forEach((p, j) => { const c = card[p]; c.classList.toggle('start', j === 0); c.querySelector('.sp-lab').textContent = j === 0 ? `${p} · begin lied ${k + 1}` : `${p} · hoort erbij`; grid.appendChild(c); });
+      box.append(h, grid); frag.appendChild(box);
+    });
+    $('#spList').replaceChildren(frag);
+    $('#spCount').textContent = groups.length > 1 ? `Dit worden ${groups.length} losse liederen.` : 'Tik op de pagina waar het tweede lied begint.';
+    $('#spGo').disabled = $('#spGo2').disabled = groups.length < 2;
+    return groups;
+  };
+  draw(); msg('');
+  $('#spList').onclick = e => {
+    const c = e.target.closest('.sp-pg'); if (!c) return;
+    const p = +c.dataset.p; if (p === from) return toast('Op de eerste pagina begint altijd het eerste lied');
+    const y = c.getBoundingClientRect().top;
+    starts.has(p) ? starts.delete(p) : starts.add(p); draw();
+    window.scrollBy(0, c.getBoundingClientRect().top - y); // de getikte pagina blijft op dezelfde plek
+  };
+
+  // 3. Knippen
+  const doSplit = async () => {
+    const groups = draw(); if (groups.length < 2) return toast('Tik eerst op de pagina waar het tweede lied begint');
+    const map = $('input[name=spMap]:checked')?.value || defMap, txt = $('#spTxt').checked, keep = $('#spKeep').checked, mkList = $('#spPl').checked;
+    const setProg = progModal('Opknippen…'); await keepAwake();
+    try {
+      const base = (song.srcHashes || []).map(h => h.split('#')[0]).find(Boolean) || await sha256(f.data);
+      const parts = [];
+      for (let k = 0; k < groups.length; k++) {
+        const g = groups[k], a = g[0], b = g[g.length - 1], h = head[a];
+        setProg(`Lied ${k + 1} van ${groups.length}`, k / groups.length);
+        const title = h.querySelector('.sp-title').value.trim() || `${song.title} – deel ${k + 1}`;
+        const number = h.querySelector('.sp-num').value.trim().replace(/^0+(?=\d)/, '');
+        const part = newSong({ title, number, artist: song.artist || '', tags: song.tags || '', pdfId: song.pdfId, fileType: song.fileType, pages: [a, b], srcHashes: base ? [`${base}#p${a}-${b}`] : [] });
+        let chords = false;
+        if (txt) { try { const t = await pdfDocText(pdf, a, b); if (looksLikeChords(t)) { part.content = t; part.textFromPdf = true; part.key = keyFromChord(firstChord(t)); chords = true; } } catch (e) { console.warn(e); } }
+        setMap(part, map === 'auto' ? (number ? (chords ? 'opwAk' : 'opwBl') : fallback) : map);
+        await saveSong(part); parts.push(part);
+      }
+      if (!keep) {
+        for (const p of S.playlists) { // in playlists komen de losse liederen in de plaats van de hele PDF
+          if (!p.items.some(i => i.songId === song.id)) continue;
+          p.items = p.items.flatMap(i => i.songId === song.id ? parts.map(x => ({ type: 'song', songId: x.id, transpose: 0 })) : [i]);
+          await savePlaylist(p);
+        }
+        await deleteSong(song); // het bestand zelf blijft: de losse liederen gebruiken het
+      }
+      let pl = null;
+      if (mkList) { pl = { id: uid(), name: $('#spPlName').value.trim() || song.title, date: $('#spPlDate').value, items: parts.map(x => ({ type: 'song', songId: x.id, transpose: 0 })), notes: '', created: Date.now() }; await savePlaylist(pl); }
+      closeModal(); toast(`${parts.length} losse liederen gemaakt ✔`, 3000);
+      if (pl) return go('#/playlist/' + pl.id);
+      const ms = [...new Set(parts.map(mapOf))];
+      ui.sort = 'recent'; ui.q = ''; ui.filter = ms.length === 1 ? ms[0] : 'alle'; go('#/songs');
+    } catch (e) { console.warn(e); closeModal(); toast('Opknippen lukte niet: ' + e.message, 4000); }
+    finally { wakeLock?.release?.(); wakeLock = null; }
+  };
+  $('#spGo').onclick = $('#spGo2').onclick = doSplit;
+
+  // 4. Plaatjes van de pagina's (als JPEG, dat kost veel minder geheugen dan losse canvassen)
+  const cv = document.createElement('canvas');
+  for (const p of pages) {
+    if (!alive) return;
+    try {
+      const page = await pdf.getPage(p), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 300 / v1.width });
+      cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+      const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+      if (!alive || !blob) return;
+      const u = URL.createObjectURL(blob); urls.push(u);
+      const img = new Image(); img.alt = 'Pagina ' + p; img.src = u; card[p].querySelector('.ph')?.replaceWith(img);
+      page.cleanup?.();
+    } catch (e) { if (!alive) return; console.warn(e); }
+  }
+};
+
 /* ---------- Lied bekijken / spelen ---------- */
 VIEWS.song = id => openViewer({ songId: id });
 VIEWS.play = (pid, i) => openViewer({ pid, index: +i || 0 });
@@ -1674,6 +1890,7 @@ function openViewer(ctx) {
   // PDF tonen, tenzij getransponeerd of met capo: dan staan de juiste akkoorden alleen in de tekstweergave
   vs.mode = song.pdfId && (!hasText || (song.textFromPdf && !vs.steps && !vs.capo)) ? 'pdf' : 'text';
   const back = pl ? `#/playlist/${pl.id}` : '#/songs';
+  let alive = true; cleanup.push(() => { alive = false; });
   // Scherm aan houden, ook weer na even naar een andere app (dan laat Android het scherm-aan los)
   keepAwake();
   const onVis = () => { if (document.visibilityState === 'visible') keepAwake(); };
@@ -1711,6 +1928,7 @@ function openViewer(ctx) {
       <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus">✍️</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${song.tempo ? ' ' + esc(song.tempo) : ''}</button>
         <button id="auto" class="${vs.auto ? 'on' : ''}" title="Automatisch scrollen">${vs.auto ? '⏸' : '⏬'}</button>${vs.auto ? `<button id="sDown">−</button><span class="muted" style="min-width:18px;text-align:center">${S.settings.speed}</span><button id="sUp">+</button>` : ''}</div>
       ${hasText && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
+      ${vs.canSplit ? '<div class="grp"><button id="splitB" title="Staan er meerdere liederen in deze PDF? Knip ze los.">✂️ Opknippen</button></div>' : ''}
       <div class="grp"><button id="fs" title="Volledig scherm">⛶</button></div>
       ${vs.steps && hasText ? `<div class="grp"><button id="keep" title="Deze toonsoort vast opslaan" style="font-size:14px">💾 ${pl ? 'Bewaard in playlist' : 'Opslaan in ' + esc(sound || 'deze toon')}</button></div>` : ''}
       ${shape ? `<span class="muted" style="font-size:13px">grepen in ${esc(shape)}</span>` : ''}
@@ -1729,6 +1947,7 @@ function openViewer(ctx) {
     on('sUp', () => { S.settings.speed = Math.min(10, S.settings.speed + 1); saveSettings(); drawBar(); });
     on('mT', () => { vs.mode = 'text'; drawAll(); }); on('mP', () => { vs.mode = 'pdf'; drawAll(); });
     on('fs', toggleFullscreen);
+    on('splitB', () => go('#/split/' + song.id));
     on('keep', async () => {
       if (pl) { toast('De toonsoort wordt al per playlist onthouden ✔'); return; }
       const target = keyAfter(baseKey, vs.steps);
@@ -1756,7 +1975,10 @@ function openViewer(ctx) {
     if (vs.mode === 'pdf' && song.pdfId) {
       body.innerHTML = `<div class="pdfwrap">${note ? `<div style="padding:0 8px">${note}</div>` : ''}<div id="pdfc"><div id="pages"></div></div></div>`;
       attachInk($('#pdfc'));
-      renderAttachment($('#pages'), song.pdfId, cleanup);
+      renderAttachment($('#pages'), song.pdfId, cleanup, song.pages).then(n => {
+        // meer dan één pagina: misschien een bundel met meerdere liederen, dan de knop ✂️ Opknippen tonen
+        if (alive && n > 1 && !song.pages && !vs.canSplit) { vs.canSplit = true; drawBar(); }
+      });
     } else {
       body.innerHTML = `${note ? `<div class="postwrap">${note}</div>` : ''}<div class="sheet" id="sheet">${hasText ? renderSong(shapeText(), vs.chords) : `<div class="empty-state">Nog geen tekst. <a href="#/edit/${song.id}" style="color:var(--accent)">Tik hier om tekst toe te voegen.</a></div>`}</div>`;
       attachInk($('#sheet'));
@@ -1863,8 +2085,10 @@ Opmerking: {c: 2x spelen}</div>
     <label class="f">🗒️ Post-it bij dit lied (getypte tekst; schrijven met je stylus doe je met 🗒️ bij het lied zelf)</label><textarea id="e_notes" placeholder="Bijv. capo 2, intro piano alleen…">${esc(song.notes)}</textarea>
     <div class="card" style="margin-top:14px"><h3>📄 Bestand (PDF of foto van bladmuziek)</h3>
       <div class="muted">${song.pdfId ? ({ image: 'Er is een foto gekoppeld.', word: 'Er is een Word-bestand gekoppeld.', pdf: 'Er is een PDF gekoppeld.' })[attachKind(song)] : 'Geen bestand gekoppeld.'}</div>
+      ${song.pdfId && attachKind(song) === 'pdf' ? `<div class="grid2" style="margin-top:6px"><div><label class="f">Pagina's</label><input type="text" id="e_pages" value="${pagesText(song.pages)}" placeholder="alle pagina's"></div>
+        <p class="muted" style="font-size:13px;align-self:end;margin:0 0 10px">Bijv. <b>3-4</b> om alleen die pagina's te tonen. Leeg = alle pagina's.</p></div>` : ''}
       <div class="row-actions"><button class="btn sec" id="pdfAdd">${song.pdfId ? 'Bestand vervangen' : 'PDF of foto toevoegen'}</button>
-      ${song.pdfId && attachKind(song) === 'pdf' ? '<button class="btn sec" id="pdfText">Tekst uit PDF halen</button>' : ''}${song.pdfId ? '<button class="btn danger" id="pdfDel">Bestand verwijderen</button>' : ''}</div></div>
+      ${song.pdfId && attachKind(song) === 'pdf' ? '<button class="btn sec" id="pdfSplit">✂️ Opknippen in losse liederen</button><button class="btn sec" id="pdfText">Tekst uit PDF halen</button>' : ''}${song.pdfId ? '<button class="btn danger" id="pdfDel">Bestand verwijderen</button>' : ''}</div></div>
     ${isNew ? '' : `<button class="btn danger" id="del" style="margin:10px 0 40px">🗑 ${afs ? 'Verwijderen' : 'Lied verwijderen'}</button>`}
   </div>`;
   $('#e_map').value = mapOf(song);
@@ -1874,16 +2098,25 @@ Opmerking: {c: 2x spelen}</div>
     key: $('#e_key').value, tempo: $('#e_tempo').value.trim(), time: $('#e_time').value, tags: $('#e_tags').value.trim(),
     content: $('#e_content').value.replace(/\s+$/, ''), notes: $('#e_notes').value,
   }), $('#e_map').value);
+  const pagesIn = () => { const pe = $('#e_pages'); return pe ? parsePages(pe.value) : song.pages; };
+  const pagesBad = () => { const pe = $('#e_pages'); return pe && pe.value.trim() && !parsePages(pe.value); };
   // Een Opwekking-nummer ingetikt bij een lied in Overig: dan hoort het waarschijnlijk bij Opwekking
   $('#e_number').oninput = e => { if (e.target.value.trim() && $('#e_map').value === 'overig') $('#e_map').value = song.pdfId ? 'opwBl' : 'opwAk'; };
   $('#helpBtn').onclick = () => { $('#helpBox').hidden = !$('#helpBox').hidden; };
   $('#prevBtn').onclick = () => { const b = $('#prevBox'); b.hidden = !b.hidden; $('#prevSheet').innerHTML = renderSong($('#e_content').value); };
   $('#e_content').oninput = debounce(() => { if (!$('#prevBox').hidden) $('#prevSheet').innerHTML = renderSong($('#e_content').value); }, 250);
-  $('#save').onclick = async () => { read(); await saveSong(song); toast('Opgeslagen ✔'); go('#/song/' + song.id); };
+  $('#save').onclick = async () => {
+    if (pagesBad()) { $('#e_pages').focus(); return toast("Typ de pagina's zo: 3-4 (of laat het leeg)", 3500); }
+    read(); if ($('#e_pages')) setPages(song, pagesIn()); await saveSong(song); toast('Opgeslagen ✔'); go('#/song/' + song.id);
+  };
+  const ps = $('#pdfSplit'); if (ps) ps.onclick = async () => {
+    if (pagesBad()) return toast("Typ de pagina's zo: 3-4 (of laat het leeg)", 3500);
+    read(); setPages(song, pagesIn()); await saveSong(song); go('#/split/' + song.id);
+  };
   $('#pdfAdd').onclick = async () => {
     const [f] = await pickFiles('', false); if (!f) return;
     const kind = fileKind(f); if (kind !== 'pdf' && kind !== 'image') return toast('Kies een PDF of een foto');
-    read(); if (song.pdfId) await DB.del('files', song.pdfId);
+    read(); await releaseFile(song); delete song.pages;
     const { id: fid, data } = await storeFile(f); song.pdfId = fid; song.fileType = f.type || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg'); delete song.srcHashes;
     if (song.ink) song.ink.pdf = [];
     if (!song.title || song.title === 'Zonder titel') { const m = parseFileName(f.name); song.title = m.title; song.number = song.number || m.number; }
@@ -1894,11 +2127,12 @@ Opmerking: {c: 2x spelen}</div>
   };
   const pt = $('#pdfText'); if (pt) pt.onclick = async () => {
     if ($('#e_content').value.trim() && !await confirmBox('Tekst vervangen?', 'De huidige tekst wordt vervangen door de tekst uit de PDF.', 'Vervangen')) return;
-    try { const f = await DB.get('files', song.pdfId); $('#e_content').value = await pdfToText(f.data); toast('Tekst opgehaald – controleer even of de akkoorden goed staan'); } catch (e) { toast('Lukte niet: ' + e.message); }
+    if (pagesBad()) return toast("Typ de pagina's zo: 3-4 (of laat het leeg)", 3500);
+    try { const f = await DB.get('files', song.pdfId); $('#e_content').value = await pdfToText(f.data, pagesIn()); toast('Tekst opgehaald – controleer even of de akkoorden goed staan'); } catch (e) { toast('Lukte niet: ' + e.message); }
   };
   const pd = $('#pdfDel'); if (pd) pd.onclick = async () => {
     if (!await confirmBox('Bestand verwijderen?', 'De PDF of foto wordt van dit lied verwijderd. De tekst blijft staan.', 'Verwijderen')) return;
-    read(); await DB.del('files', song.pdfId); song.pdfId = null; song.fileType = ''; song.srcHashes = []; song.textFromPdf = false; if (song.ink) song.ink.pdf = []; await saveSong(song); VIEWS.edit(song.id);
+    read(); await releaseFile(song); song.pdfId = null; song.fileType = ''; song.srcHashes = []; song.textFromPdf = false; delete song.pages; if (song.ink) song.ink.pdf = []; await saveSong(song); VIEWS.edit(song.id);
   };
   const del = $('#del'); if (del) del.onclick = async () => {
     if (!await confirmDeleteSong(song)) return;
@@ -1910,7 +2144,7 @@ function confirmDeleteSong(song) {
 }
 // Lied weg: ook het bestand (als geen ander lied het gebruikt) en uit alle playlists
 async function deleteSong(song) {
-  if (song.pdfId && !S.songs.some(x => x.id !== song.id && x.pdfId === song.pdfId)) await DB.del('files', song.pdfId);
+  await releaseFile(song);
   await DB.del('songs', song.id); S.songs = S.songs.filter(s => s.id !== song.id);
   for (const p of S.playlists) { const before = p.items.length; p.items = p.items.filter(i => i.songId !== song.id); if (p.items.length !== before) await savePlaylist(p); }
 }
@@ -1962,7 +2196,7 @@ function sharePlaylist(pl) {
       ${navigator.share ? '<button class="btn sec" id="shOther">Andere app…</button>' : ''}
     </div>
     ${withFile.length ? `<div class="card" style="margin:14px 0 0"><b>📎 Bladmuziek meesturen</b>
-      <p class="muted" style="margin:6px 0 0;font-size:13px">Stuur de ${withFile.length === 1 ? 'PDF van het lied' : `PDF's en foto's van ${withFile.length} liederen`} mee. Kies daarna WhatsApp, Gmail of een andere app.</p>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">Stuur de ${withFile.length === 1 ? 'PDF van het lied' : `PDF's en foto's van ${withFile.length} liederen`} mee. Kies daarna WhatsApp, Gmail of een andere app.${withFile.some(s => s.pages) ? ' Opgeknipte liederen gaan mee als de hele PDF waar ze uit komen (die één keer).' : ''}</p>
       <div class="row-actions"><button class="btn sec" id="shFiles" disabled>Bestanden klaarzetten…</button></div></div>` : ''}
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
   const txt = () => $('#shTxt', m).value;
@@ -1981,14 +2215,17 @@ function sharePlaylist(pl) {
   let files = [];
   const clean = t => t.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   (async () => {
-    let n = 0;
+    let n = 0; const seen = new Set();
     for (const s of songs) {
-      n++; if (!withFile.includes(s)) continue;
+      n++; if (!withFile.includes(s) || seen.has(s.pdfId)) continue;
+      seen.add(s.pdfId);
       try {
         const rec = await DB.get('files', s.pdfId); if (!rec) continue;
         const type = rec.type || s.fileType || 'application/pdf';
         const ext = type.startsWith('image/') ? (type.split('/')[1] || 'jpg').replace('jpeg', 'jpg') : 'pdf';
-        files.push(new File([rec.data], `${String(n).padStart(2, '0')} ${clean((s.number ? 'Opw ' + s.number + ' - ' : '') + s.title)}.${ext}`, { type }));
+        const shared = S.songs.some(x => x.id !== s.id && x.pdfId === s.pdfId); // een opgeknipte bundel: naam van het hele bestand
+        const nm = shared ? String(rec.name || s.title).replace(/\.[^.]+$/, '') : (s.number ? 'Opw ' + s.number + ' - ' : '') + s.title;
+        files.push(new File([rec.data], `${String(n).padStart(2, '0')} ${clean(nm)}.${ext}`, { type }));
       } catch (e) { console.warn(e); }
     }
     const b = $('#shFiles', m); if (!b) return;
@@ -2217,7 +2454,7 @@ async function restoreData(d, readFile) {
   if (!await confirmBox('Backup terugzetten?', `${n(songs.length, 'lied', 'liederen')}, ${n(lists.length, 'playlist', 'playlists')} en ${n(notes.length, 'notitie', 'notities')}. Wat er al in staat blijft gewoon staan. Liederen die er al in zitten worden overgeslagen.`, 'Terugzetten')) return;
   const setProg = progModal('Backup terugzetten…');
   await keepAwake();
-  const fileOf = new Map((d.files || []).map(x => [x.id, x])), idMap = {}, R = { songs: 0, dup: 0, lists: 0, notes: 0, fail: [] };
+  const fileOf = new Map((d.files || []).map(x => [x.id, x])), idMap = {}, R = { songs: 0, dup: 0, lists: 0, notes: 0, fail: [] }, filesDone = new Set();
   const newer = (a, b) => (a.updated || a.created || 0) > (b.updated || b.created || 0);
   const put = async (store, arr, x) => { await DB.put(store, x); const i = arr.findIndex(y => y.id === x.id); i < 0 ? arr.push(x) : (arr[i] = x); };
   try {
@@ -2233,7 +2470,7 @@ async function restoreData(d, readFile) {
         }
         if (s.pdfId) {
           const x = fileOf.get(s.pdfId);
-          if (x) await DB.put('files', { id: x.id, name: x.name, type: x.type, data: await readFile(x) });
+          if (x) { if (!filesDone.has(x.id)) { await DB.put('files', { id: x.id, name: x.name, type: x.type, data: await readFile(x) }); filesDone.add(x.id); } }
           else if (!await DB.tx('files', 'readonly', st => st.getKey(s.pdfId))) { s.pdfId = null; s.fileType = ''; }
         }
         await put('songs', S.songs, s); idMap[s.id] = s.id; R.songs++;
@@ -2307,6 +2544,7 @@ VIEWS.more = async () => {
       <p class="muted" id="stats" style="font-size:13px;margin-bottom:0"></p></div>
     <div class="card"><h3>💡 Tips</h3><ul style="margin:0;padding-left:20px">
       <li>PDF uit WhatsApp of e-mail? Houd het bericht ingedrukt, kies <b>Delen</b> (niet <i>Openen met</i>) en dan <b>Liedboek</b>. Daarna kies je de map.</li>
+      <li>Eén PDF met meerdere liederen? Vink bij toevoegen <b>Hier staan meerdere liederen in</b> aan, of open hem en tik op <b>✂️ Opknippen</b>.</li>
       <li>Tik in een lied op een akkoord om te zien hoe je het speelt.</li>
       <li>✍️ in een lied: schrijf met je S Pen op het blad. De knop op de pen is de gum.</li>
       <li>🗒️ in een lied: een post-it. Typ erop of schrijf erop met je S Pen.</li>
