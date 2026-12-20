@@ -162,6 +162,19 @@ body.full nav.tabs{display:none}
 .hint{border-color:var(--accent);background:var(--accent-soft)}
 .hint p{margin:6px 0 0}
 .err{color:var(--danger)}
+/* dubbele liederen */
+.dwhy{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:8px}
+.drow{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:var(--bg)}
+.drow.keep{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
+.drow.skip{opacity:.55}
+.drow .main{flex:1;min-width:0;cursor:pointer}
+.drow .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drow .s{font-size:13px;color:var(--muted)}
+.drow .st{font-size:12px;font-weight:700;margin-top:3px;color:var(--muted)}
+.drow.keep .st{color:var(--accent)}
+.drow .pk{width:30px;height:30px;border-radius:50%;border:2px solid var(--muted);flex:none;background:transparent;color:#fff;font-weight:700;padding:0}
+.drow.keep .pk{background:var(--accent);border-color:var(--accent)}
+.drow .chip{flex:none;white-space:nowrap}
 /* tekenen met stylus */
 .inkhost{position:relative}
 canvas.ink{position:absolute;left:0;top:0;pointer-events:none;z-index:2}
@@ -1317,7 +1330,11 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
     const s = R.made.find(x => x.pdfId && attachKind(x) === 'pdf') || R.dupSongs.find(x => x.pdfId && !x.pages && attachKind(x) === 'pdf');
     if (s) { toast(R.made.includes(s) ? 'Toegevoegd ✔ Nu opknippen' : 'Deze PDF stond er al in. Nu opknippen', 3000); return go('#/split/' + s.id); }
   }
-  if (R.made.length === 1 && !R.linked && !R.lists.length && !R.dup && !nSkip) { toast('Toegevoegd ✔'); return go('#/song/' + R.made[0].id); }
+  if (R.made.length === 1 && !R.linked && !R.lists.length && !R.dup && !nSkip) {
+    const lijkt = findDuplicates().some(g => g.songs.includes(R.made[0])); // alleen melden, nooit vanzelf samenvoegen
+    toast(lijkt ? 'Toegevoegd ✔ Dit lied lijkt op een lied dat er al in stond: zie Meer → Dubbele liederen' : 'Toegevoegd ✔', lijkt ? 5000 : 2400);
+    return go('#/song/' + R.made[0].id);
+  }
   if (R.skipped.length) console.info('Overgeslagen:', R.skipped);
   const parts = [];
   if (R.made.length) parts.push(`<b>${R.made.length}</b> ${R.made.length === 1 ? 'nieuw lied' : 'nieuwe liederen'}`);
@@ -1326,9 +1343,12 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
   if (R.dup) parts.push(`${R.dup} stond${R.dup === 1 ? '' : 'en'} er al in en ${R.dup === 1 ? 'is' : 'zijn'} overgeslagen`);
   if (nSkip) parts.push(`${nSkip} overgeslagen (geen bladmuziek of niet te lezen)`);
   ui.sort = 'recent'; ui.filter = MAPS.includes(map) ? map : 'alle'; ui.q = '';
+  // alleen melden, nooit vanzelf samenvoegen
+  const newDups = R.made.length ? findDuplicates().filter(g => g.songs.some(s => R.made.includes(s))).length : 0;
   goThen('#/songs', () => modal(`<h2>${R.made.length || R.linked || R.lists.length ? 'Klaar ✔' : 'Niets nieuws toegevoegd'}</h2>
     <p style="margin-top:0">${parts.join('<br>') || 'Er zijn geen nieuwe liederen gevonden.'}</p>
     ${R.skipped.length ? `<details><summary class="muted" style="cursor:pointer">Welke bestanden zijn overgeslagen?</summary><p class="muted" style="font-size:13px;word-break:break-word">${R.skipped.map(esc).join('<br>')}</p></details>` : ''}
+    ${newDups ? `<p class="muted" style="font-size:13px">🧹 ${newDups === 1 ? 'Eén nieuw lied lijkt' : newDups + ' nieuwe liederen lijken'} op een lied dat er al in stond. Je kunt dat bekijken bij <a href="#/dubbel" style="color:var(--accent);text-decoration:underline">Dubbele liederen</a>; er wordt niets vanzelf weggehaald.</p>` : ''}
     <div class="actions">${R.lists.length === 1 ? `<a class="btn sec" href="#/playlist/${R.lists[0].id}">Playlist openen</a>` : ''}<button class="btn" data-close>OK</button></div>`));
 }
 // Eén los bestand (of een bestand uit een zip) toevoegen
@@ -1599,7 +1619,7 @@ function route() {
   const [view, ...args] = (location.hash.slice(2) || 'songs').split('/');
   const fn = VIEWS[view] || VIEWS.songs;
   document.body.classList.toggle('full', ['song', 'play', 'edit', 'split'].includes(view));
-  const tab = { playlist: 'playlists', note: 'notes', chords: 'more', inbox: 'songs', split: 'songs' }[view] || view;
+  const tab = { playlist: 'playlists', note: 'notes', chords: 'more', inbox: 'songs', split: 'songs', dubbel: 'more' }[view] || view;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
   window.scrollTo(0, 0);
   fn(...args.map(decodeURIComponent));
@@ -2361,6 +2381,166 @@ VIEWS.chords = async (start = 'G') => {
   $('#cq').oninput = draw; draw();
 };
 
+/* ---------- Dubbele liederen: zoeken, en zelf kiezen wat je houdt (er gebeurt nooit iets vanzelf) ---------- */
+const DUP_IGNORE = 'liedboek-geen-dubbel';
+const dupIgnored = () => { try { return new Set(JSON.parse(localStorage.getItem(DUP_IGNORE) || '[]')); } catch { return new Set(); } };
+const dupIgnore = ids => { const s = dupIgnored(); s.add([...ids].sort().join(',')); localStorage.setItem(DUP_IGNORE, JSON.stringify([...s])); };
+const GENERIC_TITLES = new Set(['lied', 'nieuw lied', 'zonder titel', 'welkom in liedboek']);
+const dupTitle = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/^\s*(?:opwekking|opw)\.?\s*\d+\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const songHasText = s => !!(s.content || '').trim();
+const hasInk = s => !!(s.ink && Object.values(s.ink).some(a => a && a.length));
+const playlistUses = s => S.playlists.reduce((n, p) => n + p.items.filter(i => i.songId === s.id).length, 0);
+// Groepen liederen die op elkaar lijken: precies hetzelfde bestand (en paginabereik), of in dezelfde map hetzelfde nummer of dezelfde titel.
+// Akkoorden en Bladmuziek met hetzelfde nummer zijn bewust twee versies, die gelden dus niet als dubbel.
+function findDuplicates() {
+  const parent = new Map(S.songs.map(s => [s.id, s.id]));
+  const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  const buckets = { file: new Map(), number: new Map(), title: new Map() };
+  const put = (kind, key, s) => { const m = buckets[kind]; if (!m.has(key)) m.set(key, []); const a = m.get(key); if (!a.includes(s)) a.push(s); };
+  for (const s of S.songs) {
+    for (const h of s.srcHashes || []) if (h) put('file', h, s);
+    const map = mapOf(s), n = normNum(s.number), t = dupTitle(s.title);
+    if (n) put('number', map + '|' + n, s);
+    if (t.length > 1 && !GENERIC_TITLES.has(t)) put('title', map + '|' + t, s);
+  }
+  const edges = [];
+  for (const [kind, m] of Object.entries(buckets)) for (const a of m.values()) for (let i = 1; i < a.length; i++) edges.push([a[0].id, a[i].id, kind]);
+  for (const [a, b] of edges) { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); }
+  const why = new Map(), members = new Map();
+  for (const [a, , kind] of edges) { const r = find(a); if (!why.has(r)) why.set(r, new Set()); why.get(r).add(kind); }
+  for (const s of S.songs) { const r = find(s.id); if (why.has(r)) { if (!members.has(r)) members.set(r, []); members.get(r).push(s); } }
+  const ignored = dupIgnored(), order = { file: 0, number: 1, title: 2 };
+  return [...members.entries()].map(([r, songs]) => {
+    songs.sort((a, b) => (a.created || 0) - (b.created || 0));
+    const common = songs.slice(1).reduce((set, s) => new Set([...set].filter(h => (s.srcHashes || []).includes(h))), new Set(songs[0].srcHashes || []));
+    return { key: songs.map(s => s.id).sort().join(','), songs, reasons: [...why.get(r)].sort((a, b) => order[a] - order[b]), sure: common.size > 0 };
+  }).filter(g => !ignored.has(g.key))
+    .sort((a, b) => order[a.reasons[0]] - order[b.reasons[0]] || String(a.songs[0].title || '').localeCompare(String(b.songs[0].title || ''), 'nl'));
+}
+// Voorstel: het lied met het meeste eraan (bestand, tekst, aantekeningen, playlists); bij gelijkspel het oudste
+const dupScore = s => (s.pdfId ? 4 : 0) + (songHasText(s) ? 4 : 0) + (hasInk(s) ? 2 : 0) + (hasPostit(s) ? 2 : 0) + playlistUses(s) * 3 + (s.key ? 1 : 0) + (s.tempo ? 1 : 0);
+const bestKeeper = songs => [...songs].sort((a, b) => dupScore(b) - dupScore(a) || (a.created || 0) - (b.created || 0))[0];
+// Wat het lied dat je houdt nog mist, komt van de andere versies. Geeft het resultaat en een lijstje van wat er overgenomen wordt.
+function mergePlan(keep, others) {
+  const k = setMap(structuredClone(keep), mapOf(keep)), taken = new Set(); // het lied blijft in zijn eigen map
+  for (const o of others) {
+    if (!k.pdfId && o.pdfId) {
+      k.pdfId = o.pdfId; k.fileType = o.fileType; if (o.pages) k.pages = o.pages; else delete k.pages;
+      (k.ink ||= {}).pdf = structuredClone(o.ink?.pdf || []); taken.add(ATTACH_LABEL[attachKind(o)] || 'bestand');
+    }
+    if (!songHasText(k) && songHasText(o)) { k.content = o.content; k.textFromPdf = !!o.textFromPdf; (k.ink ||= {}).text = structuredClone(o.ink?.text || []); taken.add('tekst met akkoorden'); }
+    const on = String(o.notes || '').trim(), kn = String(k.notes || '').trim();
+    if (on && !kn.includes(on)) { k.notes = kn ? kn + '\n\n' + on : on; taken.add('post-it'); }
+    if (!k.postitInk?.length && o.postitInk?.length) { k.postitInk = structuredClone(o.postitInk); taken.add('post-it'); }
+    for (const [f, label] of [['number', 'nummer'], ['artist', 'artiest'], ['key', 'toonsoort'], ['tempo', 'tempo'], ['time', 'maatsoort']]) if (!k[f] && o[f]) { k[f] = o[f]; taken.add(label); }
+    if (!k.capo && o.capo) { k.capo = o.capo; taken.add('capo'); }
+    if (!k.onsongId && o.onsongId) k.onsongId = o.onsongId;
+    const tags = String(k.tags || '').split(',').map(t => t.trim()).filter(Boolean), low = tags.map(t => t.toLowerCase());
+    for (const t of String(o.tags || '').split(',').map(t => t.trim()).filter(Boolean)) if (!low.includes(t.toLowerCase())) { tags.push(t); low.push(t.toLowerCase()); taken.add('labels'); }
+    k.tags = tags.join(', ');
+    k.srcHashes = [...new Set([...(k.srcHashes || []), ...(o.srcHashes || [])])]; // zelfde bestand later nog eens toevoegen = herkend als dubbel
+  }
+  return { merged: k, taken: [...taken] };
+}
+// Samenvoegen: het lied dat je houdt krijgt wat ontbrak, playlists wijzen ernaar, de andere versies gaan weg
+async function mergeDuplicates(keep, others) {
+  const { merged } = mergePlan(keep, others);
+  Object.assign(keep, merged); if (!merged.pages) delete keep.pages; // zelfde object in S.songs houden
+  await saveSong(keep);
+  const gone = new Set(others.map(o => o.id));
+  for (const p of S.playlists) {
+    let changed = false;
+    for (const it of p.items) if (it.songId && gone.has(it.songId)) { it.songId = keep.id; changed = true; }
+    if (changed) await savePlaylist(p);
+  }
+  for (const o of others) { await releaseFile(o); await DB.del('songs', o.id); S.songs = S.songs.filter(s => s.id !== o.id); }
+}
+function previewSong(s) {
+  const m = modal(`<h2>${s.number ? `<span style="color:var(--accent)">${esc(s.number)}</span> ` : ''}${esc(s.title || '(zonder titel)')}</h2>
+    <p class="muted" style="margin-top:0">${esc([BANKS[mapOf(s)], s.artist, s.tags].filter(Boolean).join(' · '))}</p>
+    ${(s.notes || '').trim() ? `<div class="postit" style="cursor:default">${esc(s.notes)}</div>` : ''}
+    ${s.pdfId ? '<div class="preview" id="pvFile" style="padding:6px"></div>' : ''}
+    ${songHasText(s) ? `<div class="preview" style="margin-top:8px"><div class="sheet">${renderSong(s.content)}</div></div>` : ''}
+    ${!s.pdfId && !songHasText(s) ? '<p class="muted">Dit lied heeft geen bestand en geen tekst.</p>' : ''}
+    <div class="actions"><button class="btn" data-close>Sluiten</button></div>`);
+  if (s.pdfId) renderAttachment($('#pvFile', m), s.pdfId, null, s.pages);
+}
+VIEWS.dubbel = async () => {
+  app.innerHTML = `<header class="top"><a class="icon plain" href="#/more" aria-label="Terug">←</a><h1>Dubbele liederen<small>Jij kiest wat je houdt, er gebeurt niets vanzelf</small></h1></header>
+    <div class="wrap" id="dd"><div class="pad muted">Zoeken…</div></div>`;
+  // oudere liederen hebben nog geen vingerafdruk van hun bestand: die eerst uitrekenen
+  if (S.songs.some(s => s.pdfId && !s.srcHashes)) { const setProg = progModal('Liederen vergelijken…'); try { await hashIndex(setProg); } finally { closeModal(); } }
+  const dd = $('#dd'); if (!dd) return;
+  const st = new Map(); // per groep: welk lied je houdt, en welke 'niet dubbel' zijn
+  const WHY = { file: 'Zelfde bestand', number: 'Zelfde nummer', title: 'Zelfde titel' };
+  const row = (g, s) => {
+    const c = st.get(g.key), keep = c.keep === s.id, skip = !keep && c.skip.has(s.id), n = playlistUses(s);
+    const bits = [MAP_SHORT[mapOf(s)], s.artist, songKey(s) && 'Toon ' + songKey(s), s.pdfId && ATTACH_LABEL[attachKind(s)] + (s.pages ? ' p. ' + pagesText(s.pages) : ''),
+      songHasText(s) && '♪ tekst', hasInk(s) && '✍️ geschreven', hasPostit(s) && '🗒️ post-it', n && `in ${n} playlist${n === 1 ? '' : 's'}`,
+      s.created && 'toegevoegd ' + new Date(s.created).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' })].filter(Boolean);
+    return `<div class="drow ${keep ? 'keep' : skip ? 'skip' : ''}" data-id="${esc(s.id)}">
+      <button class="pk" data-act="keep" aria-label="Dit lied houden">${keep ? '✔' : ''}</button>
+      <div class="main" data-act="keep"><div class="t">${s.number ? `<span style="color:var(--accent)">${esc(s.number)}</span> ` : ''}${esc(s.title || '(zonder titel)')}</div>
+        <div class="s">${esc(bits.join(' · '))}</div>
+        <div class="st">${keep ? '✔ Houden' : skip ? 'Blijft los staan' : '→ Wordt samengevoegd en verwijderd'}</div></div>
+      <button class="chip" data-act="prev" title="Bekijken" aria-label="Bekijken">👁</button>
+      ${keep ? '' : `<button class="chip" data-act="skip">${skip ? 'Toch dubbel' : 'Niet dubbel'}</button>`}</div>`;
+  };
+  const card = g => {
+    const c = st.get(g.key), n = g.songs.filter(s => s.id !== c.keep && !c.skip.has(s.id)).length;
+    return `<div class="card" data-group="${esc(g.key)}"><div class="dwhy">${g.reasons.map(r => WHY[r]).join(' · ')}</div>
+      ${g.songs.map(s => row(g, s)).join('')}
+      <div class="row-actions"><button class="btn" data-act="merge" ${n ? '' : 'disabled'}>Samenvoegen${n > 1 ? ` (${n})` : ''}</button><button class="btn sec" data-act="ignore">Geen dubbel</button></div></div>`;
+  };
+  const draw = () => {
+    const groups = findDuplicates();
+    for (const g of groups) if (!st.has(g.key)) st.set(g.key, { keep: bestKeeper(g.songs).id, skip: new Set() });
+    const sure = groups.filter(g => g.sure).length;
+    const nIgn = [...dupIgnored()].filter(k => k.split(',').every(id => songById(id))).length;
+    dd.innerHTML = (groups.length ? `<div class="card hint"><b>${groups.length} ${groups.length === 1 ? 'groep' : 'groepen'} liederen die op elkaar lijken</b>
+      <p>Kies per groep welk lied je <b>houdt</b> (✔). De andere worden erin samengevoegd en verwijderd. Playlists wijzen dan naar het lied dat je houdt, en wat daar nog ontbreekt (PDF, tekst, post-it, labels) wordt overgenomen. Is iets geen dubbel? Tik op <b>Niet dubbel</b> of <b>Geen dubbel</b>.</p>
+      <p class="muted" style="font-size:13px">Samenvoegen kun je niet ongedaan maken. Tip: maak eerst een backup.</p>
+      <div class="row-actions"><button class="btn sec" id="ddBackup">💾 Eerst backup maken</button>${sure > 1 ? `<button class="btn sec" id="ddSure">Alle ${sure} groepen met precies hetzelfde bestand samenvoegen</button>` : ''}</div></div>
+      ${groups.map(card).join('')}` : '<div class="empty-state">✔ Geen dubbele liederen gevonden.</div>')
+      + (nIgn ? `<p class="muted" style="text-align:center;font-size:13px">${nIgn} ${nIgn === 1 ? 'groep staat' : 'groepen staan'} op ‘geen dubbel’. <button class="chip" id="ddUnhide">Weer tonen</button></p>` : '');
+  };
+  const mergeGroup = async (g, c, ask) => {
+    const keep = songById(c.keep), others = g.songs.filter(s => s.id !== c.keep && !c.skip.has(s.id));
+    if (!keep || !others.length) return false;
+    if (ask) {
+      const { taken } = mergePlan(keep, others), pls = others.some(o => playlistUses(o));
+      if (!await confirmBox('Samenvoegen?', `“${keep.title}” blijft staan. ${others.length === 1 ? 'Het andere lied wordt' : `De ${others.length} andere liederen worden`} erin samengevoegd en verwijderd.${taken.length ? ' Overgenomen: ' + taken.join(', ') + '.' : ''}${pls ? ' Playlists wijzen voortaan naar het lied dat je houdt.' : ''} Dit kan niet ongedaan worden gemaakt.`, 'Samenvoegen')) return false;
+    }
+    await mergeDuplicates(keep, others);
+    const rest = g.songs.filter(s => c.skip.has(s.id) && songById(s.id));
+    if (rest.length) dupIgnore([keep.id, ...rest.map(s => s.id)]); // wat je 'niet dubbel' noemde, komt niet terug
+    st.delete(g.key); return true;
+  };
+  dd.onclick = async e => {
+    if (e.target.closest('#ddBackup')) return exportBackup();
+    if (e.target.closest('#ddUnhide')) { localStorage.removeItem(DUP_IGNORE); return draw(); }
+    if (e.target.closest('#ddSure')) {
+      const list = findDuplicates().filter(g => g.sure);
+      if (!await confirmBox('Alles met hetzelfde bestand samenvoegen?', `${list.length} groepen hebben precies hetzelfde bestand. In elke groep blijft het lied met ✔ staan; de andere worden erin samengevoegd en verwijderd. Playlists wijzen voortaan naar het lied dat je houdt. Dit kan niet ongedaan worden gemaakt.`, 'Samenvoegen')) return;
+      const setProg = progModal('Samenvoegen…'); let n = 0;
+      try { for (const g of list) { setProg(`${n + 1} van ${list.length}`, n / list.length); if (await mergeGroup(g, st.get(g.key), false)) n++; } } finally { closeModal(); }
+      toast(`${n} ${n === 1 ? 'groep' : 'groepen'} samengevoegd ✔`); return draw();
+    }
+    const b = e.target.closest('[data-act]'), cardEl = b?.closest('[data-group]'); if (!cardEl) return;
+    const g = findDuplicates().find(x => x.key === cardEl.dataset.group), c = g && st.get(g.key); if (!c) return draw();
+    const s = songById(b.closest('.drow')?.dataset.id);
+    const act = b.dataset.act;
+    if (act === 'prev' && s) return previewSong(s);
+    if (act === 'keep' && s) { c.keep = s.id; c.skip.delete(s.id); }
+    else if (act === 'skip' && s) c.skip.has(s.id) ? c.skip.delete(s.id) : c.skip.add(s.id);
+    else if (act === 'ignore') { dupIgnore(g.songs.map(x => x.id)); toast('Deze groep zie je hier niet meer terug'); }
+    else if (act === 'merge' && await mergeGroup(g, c, true)) toast('Samengevoegd ✔');
+    draw();
+  };
+  draw();
+};
+
 /* ---------- Meer: import, backup, instellingen ---------- */
 function bufToB64(buf) { const b = new Uint8Array(buf); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
 function b64ToBuf(b64) { const s = atob(b64); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b.buffer; }
@@ -2538,6 +2718,9 @@ VIEWS.more = async () => {
       <div><label class="f">Kruizen of mollen</label><select id="sAcc"><option value="auto">Automatisch per toonsoort</option><option value="#">Altijd # (C#, F#)</option><option value="b">Altijd b (Db, Gb)</option></select></div></div>
       <label class="f">Vinger tijdens schrijven met de stylus</label><select id="sFinger"><option value="auto">Automatisch (zodra je een pen gebruikt, scrollt je vinger)</option><option value="scroll">Vinger scrollt, alleen de pen schrijft</option><option value="draw">Vinger schrijft ook</option></select>
       <label class="f">Lettergrootte liederen: <b id="fv">${st.font}px</b></label><input type="range" id="sFont" min="12" max="48" step="1" value="${st.font}" style="width:100%"></div>
+    <div class="card"><h3>🧹 Dubbele liederen</h3>
+      <p class="muted" style="margin-top:0">Staan er liederen dubbel in? Zoek ze op en kies per groep zelf wat je houdt. Er wordt nooit vanzelf iets samengevoegd of verwijderd.</p>
+      <div class="row-actions" style="margin-top:0;align-items:center"><a class="btn sec" href="#/dubbel">🧹 Dubbele liederen zoeken</a><span class="muted" id="dupN" style="font-size:13px"></span></div></div>
     <div class="card"><h3>💾 Backup</h3>
       <p class="muted" style="margin-top:0">Alles staat alleen op dit apparaat. Maak regelmatig een backup (bijv. naar Google Drive), ook om alles naar een ander apparaat te zetten. Terugzetten voegt alleen toe: wat er al in staat blijft staan.</p>
       <div class="row-actions"><button class="btn" id="bExp">Backup downloaden</button><button class="btn sec" id="bImp">Backup terugzetten</button></div>
@@ -2563,6 +2746,7 @@ VIEWS.more = async () => {
   $('#sFinger').onchange = e => { st.finger = e.target.value; saveSettings(); };
   $('#sFont').oninput = e => { st.font = +e.target.value; $('#fv').textContent = st.font + 'px'; saveSettings(); };
   $('#bExp').onclick = exportBackup; $('#bImp').onclick = pickBackup;
+  const dn = findDuplicates().length; if (dn) $('#dupN').textContent = `${dn} ${dn === 1 ? 'groep lijkt' : 'groepen lijken'} dubbel`;
   let usage = ''; try { const e = await navigator.storage?.estimate?.(); if (e) usage = ` · ${(e.usage / 1048576).toFixed(1)} MB gebruikt`; } catch { }
   const s = $('#stats'); if (s) s.textContent = `${S.songs.length} liederen · ${S.playlists.length} playlists · ${S.notes.length} notities${usage}`;
 };
