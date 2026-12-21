@@ -239,6 +239,16 @@ body.full nav.tabs{display:none}
 .nthumb{width:44px;height:44px;border-radius:8px;flex:none;background:var(--accent-soft) center/cover no-repeat;color:var(--accent);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
 .row.nfile{gap:6px}
 .notefile-text{white-space:pre-wrap;font-size:var(--font);line-height:1.45}
+.manual details.card{padding:0;overflow:hidden;margin-bottom:10px}
+.manual summary{list-style:none;cursor:pointer;padding:14px 16px;font-weight:600;font-size:17px;display:flex;align-items:center;gap:10px}
+.manual summary::-webkit-details-marker{display:none}
+.manual summary::after{content:'';margin-left:auto;width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .25s var(--ease)}
+.manual details[open] summary::after{transform:rotate(45deg)}
+.manual .me{font-size:20px;width:26px;text-align:center}
+.manual .mbody{padding:0 16px 14px;line-height:1.5;font-size:16px}
+@media (min-width:700px){.manual .mbody{padding-left:52px}}
+.manual .mbody ul{margin:0;padding-left:18px}.manual .mbody li{margin:5px 0}.manual .mbody p{margin:0 0 6px}
+.manrow .nthumb{font-size:22px}
 .notepage{max-width:800px;margin:0 auto;padding:24px 18px 40vh;font-size:var(--font);white-space:pre-wrap}
 .pl-item{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--card);border:0;border-radius:12px;margin-bottom:8px;min-height:58px}
 .pl-item .main{flex:1;min-width:0;cursor:pointer}
@@ -1887,7 +1897,7 @@ function route() {
   const [view, ...args] = (location.hash.slice(2) || 'songs').split('/');
   const fn = VIEWS[view] || VIEWS.songs;
   document.body.classList.toggle('full', ['song', 'play', 'edit', 'split'].includes(view));
-  const tab = { playlist: 'playlists', note: 'notes', notefile: 'notes', chords: 'more', inbox: 'songs', split: 'songs', dubbel: 'more' }[view] || view;
+  const tab = { playlist: 'playlists', note: 'notes', notefile: 'notes', handleiding: 'notes', chords: 'more', inbox: 'songs', split: 'songs', dubbel: 'more' }[view] || view;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
   window.scrollTo(0, 0);
   let a; try { a = args.map(decodeURIComponent); } catch { a = args; }
@@ -2650,15 +2660,117 @@ VIEWS.playlist = id => {
   draw();
 };
 
+/* ---------- Handleiding (vast bovenaan bij Notities; hoort bij de app, dus altijd actueel en op elk apparaat) ---------- */
+const MANUAL = [
+  ['👋', 'Zo werkt Liedboek', `<ul>
+    <li>Onderin staan vier tabbladen: <b>Liederen</b>, <b>Playlists</b>, <b>Notities</b> en <b>Meer</b>.</li>
+    <li>Alles staat <b>op dit apparaat</b>. Je hebt geen account nodig, en de app werkt ook zonder internet.</li>
+    <li>Gebruik je meer apparaten (tablet, telefoon, computer)? Zet je muziek over met een backup. Zie <i>Backup</i> hieronder.</li>
+    <li>Nieuwe versie van de app? Sluit hem en open hem opnieuw (op een computer: Cmd+R of F5).</li></ul>`],
+  ['📲', 'Op je tablet of telefoon zetten', `<ul>
+    <li>Open de app in Chrome en kies menu <b>⋮ → App installeren</b> (of <i>Toevoegen aan startscherm</i>).</li>
+    <li>In Samsung Internet: <b>☰ → Pagina toevoegen aan → Startscherm</b>.</li>
+    <li>Daarna start je Liedboek vanaf je startscherm, zonder adresbalk.</li></ul>`],
+  ['➕', 'Liederen toevoegen', `<ul>
+    <li>Tik bij <b>Liederen</b> op <b>＋</b>, of ga naar <b>Meer → Liederen toevoegen</b>.</li>
+    <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip. Uit Google Drive: tik op <b>☰ → Google Drive</b>.</li>
+    <li><b>Een hele map uit Drive:</b> open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.</li>
+    <li><b>Hele map kiezen:</b> voor een map op je tablet of een USB-stick. Submappen worden labels.</li>
+    <li><b>Tekst plakken:</b> kopieer een lied met akkoorden (bijv. uit de Opwekking-app) en plak het.</li>
+    <li><b>Uit WhatsApp of e-mail:</b> houd het bestand ingedrukt → <b>Delen</b> → <b>Liedboek</b>.</li>
+    <li>Daarna kies je de map: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, Overig of Muzikale afspraken.</li>
+    <li>Het Opwekking-nummer haalt de app uit de bestandsnaam. Bij een PDF met akkoorden haalt hij de tekst er ook uit, zodat je kunt transponeren.</li>
+    <li><b>Eén PDF met meerdere liederen?</b> Vink bij toevoegen <i>Hier staan meerdere liederen in</i> aan. Of open het lied → ✏️ Bewerken → <b>Opknippen in losse liederen</b>.</li>
+    <li>Van OnSong overstappen? Kies je OnSong-<b>.backup</b>-bestand bij Bestanden kiezen.</li></ul>`],
+  ['🔎', 'Liederen vinden', `<ul>
+    <li>Zoek op titel, nummer, artiest, label of een stukje tekst.</li>
+    <li>Met de knoppen bovenin kies je een map, bijv. <b>Opwekking Akkoorden</b>.</li>
+    <li>Sorteren kan op <b>A–Z</b>, <b>Nummer</b> of <b>Recent</b>.</li>
+    <li>Wil je sommige mappen niet zien? <b>Meer → Mappen op het beginscherm</b>. Er wordt niets verwijderd.</li>
+    <li>Lied weg? Veeg het naar links en tik op <b>Verwijderen</b>.</li></ul>`],
+  ['🎵', 'Een lied spelen', `<p>Bovenin een lied staat een balk met knoppen. Op een telefoon kun je die balk opzij schuiven.</p><ul>
+    <li><b>− G +</b>: transponeren, een halve toon omlaag of omhoog.</li>
+    <li><b>Capo</b>: kies de capo. De knop wordt <b>geel</b> zolang er een capo op staat, en de akkoorden passen zich aan.</li>
+    <li><b>A− A+</b>: letters kleiner of groter.</li>
+    <li><b>Akk</b>: akkoorden tonen of verbergen.</li>
+    <li><b>Pen</b>: schrijven op het blad (zie <i>Schrijven met je stylus</i>).</li>
+    <li><b>Metronoom</b>: het getal ernaast is het tempo van het lied (tellen per minuut).</li>
+    <li><b>Grepen-knop</b>: het akkoordenboek. Typ een akkoord, of tik op een akkoord uit dit lied.</li>
+    <li><b>Pijl omlaag</b>: automatisch scrollen. Met − en + regel je de snelheid.</li>
+    <li><b>Tekst / PDF</b>: wissel tussen de tekst met akkoorden en het originele blad.</li>
+    <li><b>Volledig scherm</b>: de knop met de vier hoekjes.</li>
+    <li>Getransponeerd? Met <b>💾 Opslaan in …</b> bewaar je de nieuwe toonsoort vast.</li>
+    <li>Tik op een akkoord in de tekst om te zien hoe je het speelt.</li>
+    <li>Rechtsboven: 🗒️ <b>post-it</b> bij het lied, en ✏️ <b>Bewerken</b> (titel, nummer, toonsoort, tempo, maatsoort, capo, labels en map).</li></ul>`],
+  ['✍️', 'Schrijven met je stylus', `<ul>
+    <li>Tik in een lied op de <b>pen</b>. Er verschijnt een balk met gereedschap.</li>
+    <li>Kies <b>pen</b>, <b>markeerstift</b> of <b>gum</b>. De knop op je S Pen werkt ook als gum.</li>
+    <li>Kleuren: rood, blauw, groen en <b>geel</b>. Geel is doorschijnend, zodat je over de noten heen kunt arceren.</li>
+    <li>Kies de dikte met de stipjes. <b>↶</b> maakt de laatste streep ongedaan, 🗑 wist alles.</li>
+    <li>☝️ bepaalt of je vinger <i>tekent</i> of <i>scrollt</i>.</li>
+    <li>Wat je schrijft, hoort bij die weergave: wat je op de PDF schrijft, zie je niet in de tekst, en andersom.</li></ul>`],
+  ['📋', 'Playlists', `<ul>
+    <li>Ga naar <b>Playlists</b> en tik op <b>＋</b>. Geef de playlist een naam en een datum.</li>
+    <li>Voeg liederen toe met <b>＋ Liederen</b>, en losse tekst met <b>＋ Notitie</b>.</li>
+    <li>Met ▲ ▼ zet je de volgorde goed.</li>
+    <li>Elk lied onthoudt in de playlist <b>zijn eigen toonsoort</b>. Het lied zelf verandert niet.</li>
+    <li>Tik op <b>Start</b> om te spelen. Onderin blader je met <b>Vorige</b> en <b>Volgende</b>, of met een voetpedaal (bijv. AirTurn).</li>
+    <li>Met de deelknop stuur je de lijst via WhatsApp of e-mail.</li>
+    <li>Playlist weg? Veeg hem naar links en tik op <b>Verwijderen</b>.</li></ul>`],
+  ['📅', 'Muzikale afspraken en liturgie', `<ul>
+    <li>Zet een liturgie (PDF, Word of tekst) in de map <b>Muzikale afspraken</b>.</li>
+    <li>Staan er liederen in, zoals "Opw 252" of "Psalm 42: 1, 3"? Dan biedt de app aan om er meteen een <b>playlist</b> van te maken. Jij kiest wat erin komt.</li>
+    <li>Later kan dat ook met de knop <b>Playlist maken</b> bovenin het document.</li>
+    <li>Een afspraak weg? Tik bovenin op <b>Verwijderen</b>.</li></ul>`],
+  ['🗒️', 'Notities', `<ul>
+    <li>Tik bij <b>Notities</b> op <b>＋</b>.</li>
+    <li>Je kunt typen, en onderaan op het papier schrijven met je stylus of vinger.</li>
+    <li>Met <b>📎 Document of foto toevoegen</b> voeg je een PDF, Word-bestand of foto toe. Op je tablet of telefoon kun je ook meteen een foto maken. Tik op een bijlage om hem te openen.</li>
+    <li>Koppel een notitie aan een playlist met <b>Hoort bij playlist</b>.</li>
+    <li>Alles wordt vanzelf bewaard.</li></ul>`],
+  ['🎸', 'Akkoordenboek en metronoom', `<ul>
+    <li><b>Akkoordenboek:</b> bij Liederen bovenin, of in een lied in de knoppenbalk. Typ een akkoord (bijv. <i>Am7</i> of <i>D/F#</i>) en je ziet 6 manieren om het te spelen. Met <b>Luister</b> hoor je hoe het klinkt.</li>
+    <li><b>Metronoom:</b> bij Liederen bovenin, of in een lied. Stel het tempo in met − en +, of tik mee met <b>Tik mee</b>.</li>
+    <li>Met <b>Bewaar bij lied</b> onthoudt het lied het tempo.</li></ul>`],
+  ['🎤', 'Zangersweergave', `<ul>
+    <li>Zet <b>Meer → Zangersweergave</b> aan op de tablet of telefoon van een zanger.</li>
+    <li>Dan zie je alleen de tekst, zonder akkoorden.</li>
+    <li>Met <b>Akk</b> in een lied zie je toch even de akkoorden.</li></ul>`],
+  ['💾', 'Backup (belangrijk!)', `<ul>
+    <li>Alles staat alleen op dit apparaat. Maak daarom regelmatig een backup: <b>Meer → Backup downloaden</b>.</li>
+    <li>Het bestand heet <b>liedboek-backup-datum.zip</b> en staat in je <b>Downloads</b>. Zet het op Google Drive.</li>
+    <li>Na 2 weken zonder backup herinnert de app je eraan.</li>
+    <li><b>Naar een ander apparaat?</b> Maak een backup, open Liedboek op het andere apparaat en kies <b>Meer → Backup terugzetten</b>.</li>
+    <li>Terugzetten voegt alleen toe. Wat er al in staat, blijft staan.</li>
+    <li>In de backup zit alles: liederen, bestanden, playlists, notities, bijlagen en wat je hebt geschreven.</li></ul>`],
+  ['🧹', 'Dubbele liederen', `<ul>
+    <li><b>Meer → Dubbele liederen zoeken</b> laat zien welke liederen dubbel lijken.</li>
+    <li>Per groep kies je zelf wat je houdt. Er wordt nooit vanzelf iets verwijderd.</li></ul>`],
+  ['🎨', 'Instellingen', `<ul>
+    <li><b>Meer → Weergave en stylus</b>: thema (licht, donker voor op het podium, of automatisch), kruizen of mollen, lettergrootte en wat je vinger doet tijdens het schrijven.</li>
+    <li><b>Meer → Mappen op het beginscherm</b>: kies welke mappen je bij Liederen ziet.</li></ul>`],
+  ['🛟', 'Als er iets misgaat', `<ul>
+    <li>Zie je <b>Er ging iets mis</b>? Tik op <b>Naar Liederen</b> of <b>Opnieuw laden</b>. Je liederen zijn veilig.</li>
+    <li>Melding dat de opslag vol is? Verwijder liederen die je niet meer nodig hebt, of maak ruimte vrij op je apparaat.</li>
+    <li>Iets niet zoals verwacht? Sluit de app helemaal af en open hem opnieuw.</li></ul>`],
+];
+VIEWS.handleiding = () => {
+  app.innerHTML = `<header class="top"><a class="icon plain" href="#/notes" aria-label="Terug">${ico('back')}</a><h1>Handleiding<small>Liedboek gebruiken, stap voor stap</small></h1></header>
+    <div class="wrap manual"><p class="muted" style="margin:4px 4px 14px">Tik op een onderwerp om het te openen.</p>
+    ${MANUAL.map(([e, t, h], i) => `<details class="card"${i === 0 ? ' open' : ''}><summary><span class="me">${e}</span>${esc(t)}</summary><div class="mbody">${h}</div></details>`).join('')}
+    <p class="muted" style="font-size:13px;margin:16px 4px">Deze handleiding hoort bij de app en blijft vanzelf bijgewerkt.</p></div>`;
+};
+
 /* ---------- Notities (typen én schrijven) ---------- */
 VIEWS.notes = () => {
   app.innerHTML = `<header class="top root"><h1>Notities</h1><button class="icon" id="fab" title="Nieuwe notitie" aria-label="Nieuwe notitie">${ico('plus')}</button></header><div class="toolbar"><input type="search" id="nq" placeholder="Zoek in notities" value="${esc(ui.nq)}"></div><div class="list" id="nlist"></div>`;
   const draw = () => {
     const q = ui.nq.toLowerCase().trim();
     const list = S.notes.filter(n => !q || (n.title + ' ' + n.text).toLowerCase().includes(q)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.updated - a.updated);
-    $('#nlist').innerHTML = list.map(n => { const p = S.playlists.find(x => x.id === n.playlistId); return `<a class="row" href="#/note/${n.id}"><div class="main"><div class="t">${esc(n.title || 'Zonder titel')}</div>
+    const man = !q || 'handleiding uitleg help gebruik'.includes(q) ? `<a class="row manrow" href="#/handleiding"><span class="nthumb" aria-hidden="true">📖</span><div class="main"><div class="t">Handleiding</div><div class="s">Zo gebruik je Liedboek, stap voor stap</div></div><span class="tag">Vast</span></a>` : '';
+    $('#nlist').innerHTML = man + list.map(n => { const p = S.playlists.find(x => x.id === n.playlistId); return `<a class="row" href="#/note/${n.id}"><div class="main"><div class="t">${esc(n.title || 'Zonder titel')}</div>
       <div class="s">${esc([niceDate(n.date), p && '📋 ' + p.name, (n.text || '').split('\n')[0]].filter(Boolean).join(' · '))}</div></div>${n.files?.length ? `<span class="tag">📎 ${n.files.length}</span>` : ''}${n.ink?.length ? '<span class="tag">✍️</span>' : ''}</a>`; }).join('')
-      || `<div class="empty-state">${S.notes.length ? 'Niets gevonden.' : 'Nog geen notities.<br>Handig voor repetitie-aantekeningen, ideeën, afspraken met de band…'}</div>`;
+      + (list.length ? '' : `<div class="empty-state">${S.notes.length ? 'Niets gevonden.' : 'Nog geen notities.<br>Handig voor repetitie-aantekeningen, ideeën, afspraken met de band…'}</div>`);
   };
   $('#nq').oninput = e => { ui.nq = e.target.value; draw(); };
   $('#fab').onclick = async () => { const n = { id: uid(), title: '', text: '', ink: [], files: [], date: isoDate(new Date()), playlistId: '', created: Date.now() }; await saveNote(n); go('#/note/' + n.id); };
