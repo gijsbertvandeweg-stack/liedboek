@@ -342,6 +342,28 @@ canvas.inklive{position:absolute;left:0;top:0;width:0;height:0;pointer-events:no
 .cbox .chip{padding:6px 12px;font-size:14px;display:inline-flex;align-items:center;gap:4px}
 .cbox .chip svg.ico{width:16px;height:16px;vertical-align:0}
 .cd{color:var(--text);display:block;margin:0 auto}
+.seg{display:flex;background:var(--fill);border-radius:10px;padding:2px;margin:0 0 12px;max-width:360px}
+.seg button{flex:1;border:0;background:none;color:var(--text);font-size:15px;font-weight:600;padding:7px 10px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background-color .2s,box-shadow .2s}
+.seg button.on{background:var(--card);box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.seg button svg.ico{width:18px;height:18px}
+.chordico{display:contents}
+.crow{margin-top:10px}
+.crow .clbl{display:block;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:0 0 5px 2px}
+.cgrid.wrapgrid.piano{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.cgrid.piano .pbox{padding:12px 10px}
+.pk{display:block;width:100%;height:auto;max-height:120px}
+.pk .wk{fill:#fff;stroke:rgba(0,0,0,.32);stroke-width:.8}
+.pk .bk{fill:#1c1c1e;stroke:#000;stroke-width:.6}
+.pk .rh{fill:var(--accent)}
+.pk .lh{fill:var(--chord)}
+.pk .kc{font-size:8px;fill:#8e8e93}
+.pk .kn{font-size:7.5px;font-weight:700;fill:#fff}
+.pk .kn.kb{font-size:5.6px}
+.pnotes{font-size:14px;margin:0 0 8px;display:flex;flex-direction:column;gap:1px}
+.pnotes .rhn{font-weight:600}
+.pnotes .lhn{color:var(--chord);font-size:12.5px}
+.lg{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px}
+.lg.rh{background:var(--accent)}.lg.lh{background:var(--chord)}
 .cd .dot{fill:var(--accent)}
 .cd .fn{fill:#fff;font-weight:700}
 .dropzone{position:fixed;inset:0;background:rgba(0,122,255,.12);border:4px dashed var(--accent);z-index:60;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:var(--accent);pointer-events:none}
@@ -383,6 +405,7 @@ const ICONS = {
   down: '<path d="M12 3.5v12.5"/><path d="M7 11.5l5 5 5-5"/><path d="M6 20.5h12"/>',
   pause: '<rect x="6.5" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
   expand: '<path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/>',
+  keys: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 14v6M15 14v6"/><rect x="7.4" y="4" width="3.2" height="10" rx=".6" fill="currentColor" stroke="none"/><rect x="13.4" y="4" width="3.2" height="10" rx=".6" fill="currentColor" stroke="none"/>',
   grips: '<path d="M5 4h14"/><path d="M5 4v16M9.7 4v16M14.3 4v16M19 4v16M5 9.5h14M5 15h14"/><circle cx="9.7" cy="12.2" r="1.9" fill="currentColor"/><circle cx="14.3" cy="6.8" r="1.9" fill="currentColor"/>',
   scissors: '<circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.4 20 17.5M8.2 15.6 20 6.5"/>',
   speaker: '<path d="M4 9.5h3.2L11.5 6v12l-4.3-3.5H4z" fill="currentColor"/><path d="M15 9.2a4 4 0 0 1 0 5.6M17.8 6.5a8 8 0 0 1 0 11"/>',
@@ -391,6 +414,7 @@ const ICONS = {
 const FINE = new Set(['write', 'down']); // fijne lijn voor de knoppen in de liedbalk
 const ico = (n, size = 22) => `<svg class="ico" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${FINE.has(n) ? 1.6 : 2}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const chordIco = (size = 22) => ico(S.settings.instrument === 'piano' ? 'keys' : 'grips', size); // icoon van het akkoordenboek: gitaar of piano
 const app = $('#app');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -552,7 +576,7 @@ const NORM = {
 };
 const okRec = x => x && typeof x === 'object' && x.id != null;
 const ui = { q: '', filter: 'alle', sort: 'titel', nq: '' };
-const DEFAULT_SETTINGS = { theme: 'auto', accidentals: 'auto', font: Math.min(screen.width, screen.height) <= 600 ? 18 : 20, speed: 3, finger: 'auto', metroVol: 0.7, zang: false, ink: { tool: 'pen', color: 0, size: 1 }, pedal: true, pedalMode: 'page' };
+const DEFAULT_SETTINGS = { theme: 'auto', accidentals: 'auto', font: Math.min(screen.width, screen.height) <= 600 ? 18 : 20, speed: 3, finger: 'auto', metroVol: 0.7, zang: false, ink: { tool: 'pen', color: 0, size: 1 }, pedal: true, pedalMode: 'page', instrument: 'gitaar' };
 function loadSettings() {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('liedboek-settings') || '{}'); } catch { }
   S.settings = { ...DEFAULT_SETTINGS, ...saved, ink: { ...DEFAULT_SETTINGS.ink, ...(saved.ink || {}) } };
@@ -766,25 +790,211 @@ const SUFFIX_MAP = {
   aug: 'aug', '+': 'aug', aug7: 'aug7', '+7': 'aug7', '7#5': 'aug7', '6': '6', m6: 'm6', '69': '69', m69: 'm69',
   '9': '9', m9: 'm9', maj9: 'maj9', M9: 'maj9', '11': '11', m11: 'm11', maj11: 'maj11', '13': '13', maj13: 'maj13',
   '7b9': '7b9', '7#9': '7#9', '7b5': '7b5', '9#11': '9#11', mmaj7: 'mmaj7', 'm(maj7)': 'mmaj7', mM7: 'mmaj7',
+  '5': '5', add11: 'add11', add4: 'add11', '(add4)': 'add11', '7sus2': '7sus2', sus2sus4: 'sus2sus4', m13: 'm13', min13: 'm13',
+  'maj7#5': 'maj7#5', 'maj7b5': 'maj7b5', mmaj9: 'mmaj9', 'm(maj9)': 'mmaj9', mmaj11: 'mmaj11', mmaj7b5: 'mmaj7b5',
+  alt: 'alt', '7alt': 'alt', '9b5': '9b5', aug9: 'aug9', '+9': 'aug9', 'm7-5': 'm7b5', '-7b5': 'm7b5', '7-5': '7b5', '7+5': 'aug7',
+  'maj7(9)': 'maj9', '7(9)': '9', 'm7(9)': 'm9', '7(b9)': '7b9', '7(#9)': '7#9', 'dim(maj7)': 'dim7', '6(9)': '69', '6add9': '69', m6add9: 'm69',
 };
-function lookupChord(name) {
-  const m = String(name).match(CHORD_RE); if (!m || !CHORDS) return null;
-  const ri = NOTE_IDX[m[1] + m[2]]; if (ri === undefined) return null;
-  const table = CHORDS[DBKEYS[ri]]; if (!table) return null;
-  let suf = SUFFIX_MAP[m[3]], note = '';
-  if (!suf || !table[suf]) {
+/* Welke noten zitten in een akkoord: halve tonen boven de grondtoon (14 = 9, 17 = 11, 21 = 13). */
+const CHORD_FORM = {
+  major: [0, 4, 7], minor: [0, 3, 7], '5': [0, 7], sus2: [0, 2, 7], sus4: [0, 5, 7], sus2sus4: [0, 2, 5, 7],
+  '6': [0, 4, 7, 9], m6: [0, 3, 7, 9], '69': [0, 4, 7, 9, 14], m69: [0, 3, 7, 9, 14],
+  '7': [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], mmaj7: [0, 3, 7, 11], '7sus4': [0, 5, 7, 10], '7sus2': [0, 2, 7, 10],
+  add9: [0, 4, 7, 14], madd9: [0, 3, 7, 14], add11: [0, 4, 7, 17],
+  dim: [0, 3, 6], dim7: [0, 3, 6, 9], m7b5: [0, 3, 6, 10], aug: [0, 4, 8], aug7: [0, 4, 8, 10],
+  '7b5': [0, 4, 6, 10], maj7b5: [0, 4, 6, 11], 'maj7#5': [0, 4, 8, 11], mmaj7b5: [0, 3, 6, 11],
+  '9': [0, 4, 7, 10, 14], m9: [0, 3, 7, 10, 14], maj9: [0, 4, 7, 11, 14], mmaj9: [0, 3, 7, 11, 14],
+  '7b9': [0, 4, 7, 10, 13], '7#9': [0, 4, 7, 10, 15], '9b5': [0, 4, 6, 10, 14], aug9: [0, 4, 8, 10, 14],
+  '11': [0, 7, 10, 14, 17], m11: [0, 3, 7, 10, 14, 17], maj11: [0, 4, 7, 11, 14, 17], mmaj11: [0, 3, 7, 11, 14, 17],
+  '9#11': [0, 4, 7, 10, 14, 18], '13': [0, 4, 7, 10, 14, 21], m13: [0, 3, 7, 10, 14, 21], maj13: [0, 4, 7, 11, 14, 21],
+  alt: [0, 4, 10, 15, 20],
+};
+// Trap (stap in de toonladder) van elk interval, om de noten goed te spellen: Bb in C7, geen A#
+const DEGREE = { 0: 0, 1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 4, 7: 4, 8: 4, 9: 5, 10: 6, 11: 6, 13: 1, 14: 1, 15: 1, 17: 3, 18: 3, 20: 4, 21: 5 };
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'], LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
+function spellNote(rootName, interval, suf) {
+  const li = LETTERS.indexOf(rootName[0]), rpc = NOTE_IDX[rootName];
+  const deg = suf === 'dim7' && interval === 9 ? 6 : DEGREE[interval] ?? 0;
+  const L = (li + deg) % 7, pc = (rpc + interval) % 12, d = ((pc - LETTER_PC[L]) % 12 + 18) % 12 - 6;
+  if (Math.abs(d) > 1) return (FLAT_KEYS.has(rootName) || /b/.test(rootName) ? FLAT : SHARP)[pc]; // geen dubbele kruizen/mollen
+  return LETTERS[L] + (d === 1 ? '#' : d === -1 ? 'b' : '');
+}
+// Akkoordnaam ontleden: grondtoon, soort (zoals in de akkoordenlijst) en eventueel een andere basnoot
+function chordParts(name) {
+  const m = String(name).match(CHORD_RE); if (!m) return null;
+  const root = m[1] + m[2], ri = NOTE_IDX[root]; if (ri === undefined) return null;
+  let suf = SUFFIX_MAP[m[3]] ?? SUFFIX_MAP[m[3].replace(/^\((.*)\)$/, '$1')], note = '';
+  if (!suf) {
     const minor = /^(m(?!aj)|min|mi|-)/.test(m[3]);
     suf = minor ? (/7/.test(m[3]) ? 'm7' : 'minor') : (/maj7|M7/.test(m[3]) ? 'maj7' : /7/.test(m[3]) ? '7' : 'major');
-    note = 'vereenvoudigd tot ' + DBKEYS[ri] + (suf === 'major' ? '' : suf === 'minor' ? 'm' : suf);
+    note = 'vereenvoudigd tot ' + root + (suf === 'major' ? '' : suf === 'minor' ? 'm' : suf);
   }
-  let positions = table[suf];
-  if (m[4]) {
-    const bi = NOTE_IDX[m[4] + m[5]]; const pre = suf === 'major' ? '' : suf === 'minor' ? 'm' : null; let found = false;
-    if (pre !== null) for (const b of [SHARP[bi], FLAT[bi]]) { if (table[pre + '/' + b]) { positions = table[pre + '/' + b]; found = true; break; } }
-    if (!found) note = (note ? note + ', ' : '') + 'zonder basnoot ' + m[4] + m[5];
-  }
-  return { positions, note };
+  const bass = m[4] ? m[4] + m[5] : '', bi = bass ? NOTE_IDX[bass] : undefined;
+  return { root, ri, suf, note, bass: bi === undefined || bi === ri ? '' : bass, bi: bi === undefined || bi === ri ? ri : bi };
 }
+function chordToneNames(p) { return (CHORD_FORM[p.suf] || []).map(i => spellNote(p.root, i, p.suf)); }
+
+/* ---------- Gitaargrepen berekenen ----------
+   Voor akkoorden die niet in de lijst staan (zoals Em7/D, Cmaj7/E of F#m11) rekent de app zelf speelbare grepen uit:
+   standaardstemming, de basnoot onderaan, hooguit 4 frets breed en met vingers die echt kunnen. */
+const GTUN = [40, 45, 50, 55, 59, 64];
+function gripFingering(fr) {
+  const fretted = fr.map((f, i) => [i, f]).filter(([, f]) => f > 0);
+  if (!fretted.length) return { fingers: fr.map(() => 0), barre: null, awkward: 0 };
+  const minF = Math.min(...fretted.map(x => x[1])), fingers = fr.map(() => 0), order = (a, b) => a[1] - b[1] || a[0] - b[0];
+  if (fretted.length <= 4) {
+    for (const [i, f] of fretted) for (const [j, g] of fretted) if (i < j && f === g && j - i > 2) for (let k = i + 1; k < j; k++) if (fr[k] > f) return null;
+    [...fretted].sort(order).forEach(([i], k) => { fingers[i] = k + 1; });
+    return { fingers, barre: null, awkward: 0 };
+  }
+  const atMin = fretted.filter(([, f]) => f === minF).map(([i]) => i), a = Math.min(...atMin), z = Math.max(...atMin);
+  if (a === z) return null;
+  for (let i = a; i <= z; i++) if (fr[i] < minF) return null;
+  const rest = fretted.filter(([, f]) => f > minF).sort(order);
+  if (rest.length > 3) return null;
+  atMin.forEach(i => { fingers[i] = 1; }); rest.forEach(([i], k) => { fingers[i] = k + 2; });
+  return { fingers, barre: { fret: minF, a, z }, awkward: rest.filter(([i]) => i < a).length };
+}
+function gripCandidates(allowed, required, bass, relax, penalty, out) {
+  for (let b = 1; b <= 13; b++) {
+    const opts = GTUN.map(t => { const o = [-1]; if (b === 1 && allowed.has(t % 12)) o.push(0); for (let f = b; f <= b + 3; f++) if (allowed.has((t + f) % 12)) o.push(f); return o; });
+    const cur = new Array(6);
+    const check = () => {
+      const fr = cur.slice(), snd = []; fr.forEach((f, i) => { if (f >= 0) snd.push(i); });
+      if (snd.length < (relax ? 3 : 4)) return;
+      const lo = snd[0], hi = snd[snd.length - 1]; let inner = 0; for (let i = lo; i <= hi; i++) if (fr[i] < 0) inner++;
+      if (inner > (relax ? 1 : 0) || (fr[5] < 0 && snd.length < 4)) return;
+      if ((GTUN[lo] + fr[lo]) % 12 !== bass) return;
+      const pcs = new Set(snd.map(i => (GTUN[i] + fr[i]) % 12)); for (const r of required) if (!pcs.has(r)) return;
+      const fretted = fr.filter(f => f > 0), mn = fretted.length ? Math.min(...fretted) : 0, mx = fretted.length ? Math.max(...fretted) : 0;
+      if (mx - mn > 3 || (b > 1 && mn !== b)) return;
+      const fg = gripFingering(fr); if (!fg) return;
+      let score = penalty + (6 - snd.length) * 3 + inner * 4 + (fr[5] < 0 ? 2 : 0) + (mx - mn) * 1.2 + lo * 1.5 + (allowed.size - pcs.size) * 1.5 + (fg.barre ? 0.5 : 0) + (fretted.length > 4 && !fg.barre ? 5 : 0) + fg.awkward * 3;
+      if (b > 7) score += (b - 7) * 0.6;
+      out.push({ fr, fg, score, low: mn });
+    };
+    const rec = i => { if (i === 6) return check(); for (const f of opts[i]) { cur[i] = f; rec(i + 1); } };
+    rec(0);
+  }
+}
+function computeGrips(ri, suf, bi) {
+  const form = CHORD_FORM[suf]; if (!form) return null;
+  const pc = i => (ri + i) % 12, allowed = new Set(form.map(pc)); allowed.add(bi);
+  // wat er minstens in moet: bij een rijk akkoord mag de kwint weg, en bij 11/13 ook de 9
+  let need = form.filter(i => !(form.length >= 4 && i === 7) && !(form.length >= 6 && i === 14));
+  const required = new Set(need.map(pc)); required.add(bi);
+  const core = new Set([ri, bi, ...form.filter(i => [2, 3, 4, 5, 10, 11].includes(i)).slice(0, 2).map(pc)]);
+  const c = [];
+  gripCandidates(allowed, required, bi, false, 0, c); gripCandidates(allowed, required, bi, true, 6, c);
+  if (c.length < 6) gripCandidates(allowed, core, bi, false, 8, c);
+  c.sort((x, y) => x.score - y.score);
+  const same = (a, b) => a.every((f, i) => f === b[i]), picked = [];
+  for (const gap of [3, 2, 1, 0]) {
+    for (const x of c) {
+      if (picked.length >= 6) break;
+      if (picked.some(p => same(p.fr, x.fr) || x.fr.every((f, i) => f < 0 || f === p.fr[i]) || x.fr.filter((f, i) => f !== p.fr[i]).length < 2)) continue;
+      if (gap && picked.some(p => Math.abs(p.low - x.low) < gap)) continue;
+      picked.push(x);
+    }
+    if (picked.length >= 6) break;
+  }
+  if (!picked.length) return null;
+  return picked.map(x => {
+    const fretted = x.fr.filter(f => f > 0), mx = fretted.length ? Math.max(...fretted) : 0;
+    const base = !fretted.length || mx <= 4 ? 1 : Math.min(...fretted);
+    return [x.fr.map(f => (f <= 0 ? f : f - base + 1)), x.fg.fingers, base, x.fg.barre ? [x.fg.barre.fret - base + 1] : [], 0];
+  }).sort((a, b) => a[2] - b[2] || Math.min(...a[0].filter(f => f > 0), 99) - Math.min(...b[0].filter(f => f > 0), 99));
+}
+const GRIP_CACHE = new Map();
+function lookupChord(name) {
+  const p = chordParts(name); if (!p || !CHORDS) return null;
+  const key = p.ri + '|' + p.suf + '|' + p.bi;
+  if (!GRIP_CACHE.has(key)) {
+    const table = CHORDS[DBKEYS[p.ri]] || {}; let positions = null, extra = '';
+    if (p.bi === p.ri) positions = table[p.suf] || computeGrips(p.ri, p.suf, p.ri);
+    else {
+      const pre = p.suf === 'major' ? '' : p.suf === 'minor' ? 'm' : null;
+      if (pre !== null) for (const n of [SHARP[p.bi], FLAT[p.bi]]) if (table[pre + '/' + n]) { positions = table[pre + '/' + n]; break; }
+      positions = positions || computeGrips(p.ri, p.suf, p.bi);
+      if (!positions) { positions = table[p.suf] || computeGrips(p.ri, p.suf, p.ri); extra = 'zonder basnoot'; }
+    }
+    GRIP_CACHE.set(key, positions && positions.length ? { positions, extra } : null);
+  }
+  const r = GRIP_CACHE.get(key); if (!r) return null;
+  return { positions: r.positions, note: [p.note, r.extra && r.extra + ' ' + p.bass].filter(Boolean).join(', '), tones: chordToneNames(p) };
+}
+
+/* ---------- Piano: de toetsen van een akkoord ----------
+   Linkerhand speelt de basnoot (grondtoon, of de noot na de / ), rechterhand het akkoord in grondligging en omkeringen.
+   Bij rijke akkoorden (9, 11, 13) laat de rechterhand de grondtoon (en zo nodig de kwint) aan de linkerhand over. */
+const ORDINAL = ['Grondligging', '1e omkering', '2e omkering', '3e omkering', '4e omkering'];
+function pianoChord(name) {
+  const p = chordParts(name); if (!p) return null;
+  const form = CHORD_FORM[p.suf]; if (!form) return null;
+  let rh = form.slice(); const full = rh.length <= 4;
+  if (!full) { rh = rh.filter(i => i !== 0); if (rh.length > 4) rh = rh.filter(i => i !== 7); }
+  const name1 = i => spellNote(p.root, i, p.suf);
+  const voicings = rh.map((_, k) => {
+    let iv = rh.map((x, j) => (j < k ? x + 12 : x)).sort((x, y) => x - y);
+    let notes = iv.map(x => 48 + p.ri + x); while (notes[0] < 55) notes = notes.map(n => n + 12); while (notes[0] > 66) notes = notes.map(n => n - 12);
+    const byPitch = rh.map((x, j) => [j < k ? x + 12 : x, x]).sort((u, w) => u[0] - w[0]);
+    return { notes, names: byPitch.map(([, x]) => name1(x)), label: full ? ORDINAL[k] : 'Ligging ' + (k + 1) };
+  });
+  const minRh = Math.min(...voicings.map(v => v.notes[0]));
+  let bass = minRh - ((((minRh - p.bi) % 12) + 12) % 12 || 12);
+  const bassName = p.bass || p.root;
+  voicings.forEach(v => { v.bass = bass; v.label_ = { [bass]: bassName }; v.notes.forEach((n, j) => { v.label_[n] = v.names[j]; }); });
+  const all = voicings.flatMap(v => v.notes).concat(bass);
+  return { voicings, bassName, tones: chordToneNames(p), note: p.note, full, lo: Math.min(...all), hi: Math.max(...all) };
+}
+const WHITE_PCS = [0, 2, 4, 5, 7, 9, 11], isWhite = n => WHITE_PCS.includes(((n % 12) + 12) % 12);
+function pianoSvg(v, lo, hi) {
+  let a = lo - 1; while (!isWhite(a)) a--; let z = hi + 1; while (!isWhite(z)) z++;
+  const whites = []; for (let n = a; n <= z; n++) if (isWhite(n)) whites.push(n);
+  const W = 14, H = 74, BW = 9, BH = 46, rh = new Set(v.notes), w = whites.length * W + 2;
+  const cls = n => (rh.has(n) ? ' rh' : n === v.bass ? ' lh' : '');
+  let s = `<svg class="pk" viewBox="0 0 ${w} ${H + 2}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">`;
+  const lab = n => v.label_[n] || '';
+  whites.forEach((n, i) => {
+    const x = i * W + 1 + W / 2;
+    s += `<rect class="wk${cls(n)}" x="${i * W + 1}" y="1" width="${W}" height="${H}" rx="2.5"/>`;
+    if (cls(n)) s += `<text class="kn" x="${x}" y="${H - 7}" text-anchor="middle">${esc(lab(n))}</text>`;
+    else if (n % 12 === 0) s += `<text class="kc" x="${x}" y="${H - 7}" text-anchor="middle">C</text>`;
+  });
+  whites.forEach((n, i) => {
+    if (![0, 2, 5, 7, 9].includes(n % 12) || n + 1 > z) return; const x = (i + 1) * W + 1;
+    s += `<rect class="bk${cls(n + 1)}" x="${x - BW / 2}" y="1" width="${BW}" height="${BH}" rx="1.8"/>`;
+    if (cls(n + 1)) s += `<text class="kn kb" x="${x}" y="${BH - 6}" text-anchor="middle">${esc(lab(n + 1))}</text>`;
+  });
+  return s + '</svg>';
+}
+function pianoHtml(pc) {
+  return `<div class="cgrid wrapgrid piano">${pc.voicings.map((v, i) => `<div class="cbox pbox">${pianoSvg(v, pc.lo, pc.hi)}<div class="clab">${v.label}</div><div class="pnotes"><span class="rhn">${v.names.map(esc).join(' · ')}</span><span class="lhn">bas ${esc(pc.bassName)}</span></div><button class="chip" data-pplay="${i}">${ico('speaker', 16)} Luister</button></div>`).join('')}</div>`;
+}
+function playPiano(midis) {
+  const c = audioCtx(), t = c.currentTime + 0.03;
+  midis.forEach((n, k) => {
+    const hz = 440 * Math.pow(2, (n - 69) / 12), g = c.createGain(), lp = c.createBiquadFilter(), at = t + k * 0.012;
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(Math.min(hz * 8, 9000), at); lp.frequency.exponentialRampToValueAtTime(hz * 2, at + 1.5);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.12, at + 0.008); g.gain.exponentialRampToValueAtTime(0.04, at + 0.5); g.gain.exponentialRampToValueAtTime(0.0001, at + 2.6);
+    [['triangle', 1, 1], ['sine', 2, 0.35]].forEach(([type, mul, vol]) => { const o = c.createOscillator(), og = c.createGain(); o.type = type; o.frequency.value = hz * mul; og.gain.value = vol; o.connect(og); og.connect(lp); o.start(at); o.stop(at + 2.7); });
+    lp.connect(g); g.connect(c.destination);
+  });
+}
+function bindPianoPlay(root, pc) { $$('[data-pplay]', root).forEach(b => b.onclick = () => { const v = pc.voicings[+b.dataset.pplay]; playPiano([v.bass, ...v.notes]); }); }
+// Uitslag voor één akkoord, voor gitaar of piano (in het akkoordenboek en als je op een akkoord in een lied tikt)
+function chordResultHtml(name, big = true) {
+  const piano = S.settings.instrument === 'piano';
+  const head = (note, tones) => `<h2 style="margin:0 0 2px;${big ? 'color:var(--chord)' : ''}">${esc(name)} <span class="muted" style="font-size:14px;font-weight:400">${esc(note)}</span></h2>
+    <p class="muted" style="margin:0 0 4px">Noten: <b class="tones">${tones.map(esc).join(' · ')}</b></p>`;
+  if (piano) {
+    const pc = pianoChord(name); if (!pc) return null;
+    return { pc, html: head(pc.note, pc.tones) + `<p class="muted" style="margin-top:0;font-size:14px"><span class="lg rh"></span> rechterhand &nbsp; <span class="lg lh"></span> linkerhand (bas ${esc(pc.bassName)})${pc.full ? '' : ' · de grondtoon speel je links'}</p>${pianoHtml(pc)}` };
+  }
+  const r = lookupChord(name); if (!r) return null;
+  return { r, html: head(r.note, r.tones) + `<p class="muted" style="margin-top:0">${r.positions.length} ${r.positions.length > 1 ? 'posities' : 'positie'} – van laag naar hoog op de hals. Cijfers = vingers (1 = wijsvinger).</p><div class="cgrid wrapgrid">${positionsHtml(r.positions)}</div>` };
+}
+function bindChordResult(root, res) { if (res.pc) bindPianoPlay(root, res.pc); else bindPlay(root, res.r.positions); }
 function chordSvg(pos, w = 108) {
   const [frets, fingers, base, barres] = pos;
   const L = 30, R = 10, T = 26, rows = 5, gw = (w - L - R) / 5, gh = 21, h = T + rows * gh + 8;
@@ -812,12 +1022,10 @@ function positionsHtml(positions) {
 }
 function bindPlay(root, positions) { $$('[data-play]', root).forEach(b => b.onclick = () => playChord(positions[+b.dataset.play])); }
 async function chordPopup(name) {
-  await loadChords(); const r = lookupChord(name);
-  if (!r) return toast('Geen grepen gevonden voor ' + name);
-  const m = modal(`<h2>${esc(name)} <span class="muted" style="font-size:14px;font-weight:400">${esc(r.note)}</span></h2>
-    <p class="muted" style="margin-top:0">${r.positions.length} manier${r.positions.length > 1 ? 'en' : ''} om dit te spelen, van laag naar hoog op de hals. Cijfers = vingers (1 = wijsvinger).</p>
-    <div class="cgrid">${positionsHtml(r.positions)}</div><div class="actions"><button class="btn" data-close>Sluiten</button></div>`);
-  bindPlay(m, r.positions);
+  await loadChords(); const res = chordResultHtml(name, false);
+  if (!res) return toast('Geen ' + (S.settings.instrument === 'piano' ? 'akkoord' : 'grepen') + ' gevonden voor ' + name);
+  const m = modal(`${res.html.replace('wrapgrid', S.settings.instrument === 'piano' ? 'wrapgrid' : '')}<div class="actions"><button class="btn" data-close>Sluiten</button></div>`);
+  bindChordResult(m, res);
 }
 async function songChordsDialog(text) {
   await loadChords(); const list = collectChords(text);
@@ -1983,7 +2191,7 @@ VIEWS.songs = () => {
   const F = { ...BANKS, lists: 'Playlists' };
   for (const k of Object.keys(F)) if (k !== 'alle' && !shownMap(k)) delete F[k];
   ui.filter = OLD_BANK[ui.filter] || ui.filter; if (!F[ui.filter]) ui.filter = 'alle';
-  app.innerHTML = `<header class="top root"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><a class="icon" id="chordTop" href="#/chords" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek">${ico('grips')}</a><button class="icon" id="impTop" title="Bestanden toevoegen" aria-label="Bestanden toevoegen">${ico('import')}</button><button class="icon" id="fab" title="${ui.filter === 'lists' ? 'Nieuwe playlist' : 'Lied toevoegen'}" aria-label="Toevoegen">${ico('plus')}</button></header>
+  app.innerHTML = `<header class="top root"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><a class="icon" id="chordTop" href="#/chords" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek"><span class="chordico">${chordIco()}</span></a><button class="icon" id="impTop" title="Bestanden toevoegen" aria-label="Bestanden toevoegen">${ico('import')}</button><button class="icon" id="fab" title="${ui.filter === 'lists' ? 'Nieuwe playlist' : 'Lied toevoegen'}" aria-label="Toevoegen">${ico('plus')}</button></header>
   <div class="toolbar"><div class="srow"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst" value="${esc(ui.q)}">
   <select id="sort" aria-label="Sorteren"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option></select></div>
   <div class="chips scroll" id="fchips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}</div></div>
@@ -2280,7 +2488,7 @@ function openViewer(ctx) {
       <div class="grp${vs.capo ? ' capo-on' : ''}"><select id="capo" title="Capo">${Array.from({ length: 10 }, (_, i) => `<option value="${i}" ${i === vs.capo ? 'selected' : ''}>${i ? 'Capo ' + i : 'Geen capo'}</option>`).join('')}</select></div>` : ''}
       ${textMode ? '<div class="grp"><button id="fDown" title="Kleiner">A−</button><button id="fUp" title="Groter">A+</button></div>' : ''}
       ${hasText && textMode ? `<div class="grp"><button id="chT" class="${vs.chords ? 'on' : ''}" title="${zang ? 'Zangersweergave staat aan. Tik om bij dit lied toch de akkoorden te zien.' : 'Akkoorden tonen/verbergen'}">Akk</button></div>` : ''}
-      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${song.tempo ? ' ' + esc(song.tempo) : ''}</button><button id="chBook" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek">${ico('grips')}</button>
+      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${song.tempo ? ' ' + esc(song.tempo) : ''}</button><button id="chBook" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek"><span class="chordico">${chordIco()}</span></button>
         <button id="auto" class="${vs.auto ? 'on' : ''}" title="Automatisch scrollen" aria-label="Automatisch scrollen">${ico(vs.auto ? 'pause' : 'down')}</button>${vs.auto ? `<button id="sDown">−</button><span class="muted" style="min-width:18px;text-align:center">${S.settings.speed}</span><button id="sUp">+</button>` : ''}</div>
       ${(hasText || lyr) && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
       ${mapOf(song) === 'afspraken' ? `<div class="grp"><button id="mkPl" title="Maak een playlist van de liederen in deze liturgie">${ico('list', 20)} Playlist maken</button></div>` : ''}
@@ -2742,8 +2950,10 @@ const MANUAL = [
     <li>Met <b>📎 Document of foto toevoegen</b> voeg je een PDF, Word-bestand of foto toe. Op je tablet of telefoon kun je ook meteen een foto maken. Tik op een bijlage om hem te openen.</li>
     <li>Koppel een notitie aan een playlist met <b>Hoort bij playlist</b>.</li>
     <li>Alles wordt vanzelf bewaard.</li></ul>`],
-  ['🎸', 'Akkoordenboek en metronoom', `<ul>
-    <li><b>Akkoordenboek:</b> bij Liederen bovenin, of in een lied in de knoppenbalk. Typ een akkoord (bijv. <i>Am7</i> of <i>D/F#</i>) en je ziet 6 manieren om het te spelen. Met <b>Luister</b> hoor je hoe het klinkt.</li>
+  ['🎸', 'Akkoordenboek (gitaar en piano) en metronoom', `<ul>
+    <li><b>Akkoordenboek:</b> bij Liederen bovenin, of in een lied in de knoppenbalk. Typ een akkoord (bijv. <i>Am7</i> of <i>D/F#</i>), of kies een <b>grondtoon</b>, <b>soort</b> en eventueel een <b>basnoot</b>. Met <b>Luister</b> hoor je hoe het klinkt.</li>
+    <li><b>Gitaar of piano:</b> kies bovenin het akkoordenboek. Voor gitaar zie je 6 grepen op de hals. Voor piano zie je de toetsen: de rechterhand in grondligging en omkeringen (blauw) en de basnoot voor de linkerhand (oranje). Het icoontje in de knoppenbalk past zich aan.</li>
+    <li>Tik je in een lied op een akkoord, dan zie je het meteen voor jouw instrument.</li>
     <li><b>Metronoom:</b> bij Liederen bovenin, of in een lied. Stel het tempo in met − en +, of tik mee met <b>Tik mee</b>.</li>
     <li>Met <b>Bewaar bij lied</b> onthoudt het lied het tempo.</li></ul>`],
   ['🦶', 'Bladerpedaal (Bluetooth)', `<ul>
@@ -2888,34 +3098,53 @@ VIEWS.notefile = async (nid, fid) => {
 /* ---------- Akkoordenboek ---------- */
 // Het akkoordenboek zelf: typen of kiezen, en alle posities zien. Op een eigen pagina én als venster bij een lied.
 const CB_ROOTS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
-const CB_TYPES = [['', 'majeur'], ['m', 'mineur'], ['7', '7'], ['m7', 'm7'], ['maj7', 'maj7'], ['sus2', 'sus2 (2)'], ['sus4', 'sus4'], ['add9', 'add9'], ['7sus4', '7sus4'], ['6', '6'], ['m6', 'm6'], ['9', '9'], ['dim', 'dim'], ['aug', 'aug'], ['m7b5', 'm7b5']];
+const CB_TYPES = [['', 'majeur'], ['m', 'mineur'], ['7', '7'], ['m7', 'm7'], ['maj7', 'maj7'], ['sus4', 'sus4'], ['sus2', 'sus2 (2)'], ['add9', 'add9'],
+  ['7sus4', '7sus4'], ['6', '6'], ['m6', 'm6'], ['9', '9'], ['m9', 'm9'], ['maj9', 'maj9'], ['madd9', 'm(add9)'], ['add11', 'add11 (add4)'], ['5', '5 (power)'],
+  ['dim', 'dim'], ['dim7', 'dim7'], ['m7b5', 'm7b5 (ø)'], ['aug', 'aug (+)'], ['aug7', '7#5'], ['7b5', '7b5'], ['mmaj7', 'm(maj7)'], ['7sus2', '7sus2'], ['sus2sus4', 'sus2sus4'],
+  ['69', '6/9'], ['m69', 'm6/9'], ['7b9', '7b9'], ['7#9', '7#9'], ['9b5', '9b5'], ['aug9', '9#5'], ['11', '11'], ['m11', 'm11'], ['maj11', 'maj11'], ['9#11', '9#11'],
+  ['13', '13'], ['m13', 'm13'], ['maj13', 'maj13'], ['maj7#5', 'maj7#5'], ['maj7b5', 'maj7b5'], ['mmaj9', 'm(maj9)'], ['mmaj11', 'm(maj11)'], ['mmaj7b5', 'm(maj7b5)'], ['alt', '7alt']];
 function chordFinderHtml(start, songChords = []) {
-  return `<input type="text" id="cq" placeholder="Typ een akkoord, bijv. G, Am7, D/F#" value="${esc(start)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+  const inst = S.settings.instrument === 'piano' ? 'piano' : 'gitaar';
+  return `<div class="seg" id="cinst" role="tablist"><button data-inst="gitaar" class="${inst === 'gitaar' ? 'on' : ''}">${ico('grips', 18)} Gitaar</button><button data-inst="piano" class="${inst === 'piano' ? 'on' : ''}">${ico('keys', 18)} Piano</button></div>
+    <input type="text" id="cq" placeholder="Typ een akkoord, bijv. G, Am7, D/F#" value="${esc(start)}" autocomplete="off" autocapitalize="off" spellcheck="false">
     ${songChords.length ? `<label class="f" style="margin-top:12px">In dit lied</label><div class="chips scroll" id="csong">${songChords.map(c => `<button class="chip" data-sc="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
-    <div class="chips scroll" id="croots" style="margin:10px 0"></div><div class="chips scroll" id="ctypes"></div><div id="cres" style="margin-top:14px"></div>`;
+    <div class="crow"><span class="clbl">Grondtoon</span><div class="chips scroll" id="croots">${CB_ROOTS.map(r => `<button class="chip" data-r="${r}">${r}</button>`).join('')}</div></div>
+    <div class="crow"><span class="clbl">Soort</span><div class="chips scroll" id="ctypes">${CB_TYPES.map(([x, l]) => `<button class="chip" data-s="${esc(x)}">${esc(l)}</button>`).join('')}</div></div>
+    <div class="crow"><span class="clbl">Basnoot</span><div class="chips scroll" id="cbass"><button class="chip" data-b="">geen</button>${CB_ROOTS.map(r => `<button class="chip" data-b="${r}">/${r}</button>`).join('')}</div></div>
+    <div id="cres" style="margin-top:14px"></div>`;
 }
 async function bindChordFinder(root) {
   await loadChords();
   const q = $('#cq', root); if (!q) return null;
+  const parts = () => { const m = q.value.trim().match(CHORD_RE); return m ? { rt: m[1] + m[2], suf: m[3], bass: m[4] ? m[4] + m[5] : '' } : { rt: '', suf: '', bass: '' }; };
+  const set = (rt, suf, bass) => { q.value = (rt || 'G') + suf + (bass ? '/' + bass : ''); draw(); };
   const draw = () => {
     if (!q.isConnected) return;
-    const name = q.value.trim(); const m = name.match(CHORD_RE);
-    const rt = m ? m[1] + m[2] : '', suf = m ? m[3] : '';
-    $('#croots', root).innerHTML = CB_ROOTS.map(r => `<button class="chip ${NOTE_IDX[r] === NOTE_IDX[rt] ? 'on' : ''}" data-r="${r}">${r}</button>`).join('');
-    $('#ctypes', root).innerHTML = CB_TYPES.map(([s, l]) => `<button class="chip ${m && s === suf && !m[4] ? 'on' : ''}" data-s="${s}">${l}</button>`).join('');
-    $$('[data-r]', root).forEach(b => b.onclick = () => { q.value = b.dataset.r + suf + (m && m[4] ? '/' + m[4] + m[5] : ''); draw(); });
-    $$('[data-s]', root).forEach(b => b.onclick = () => { q.value = (rt || 'G') + b.dataset.s; draw(); });
+    const name = q.value.trim(), { rt, suf, bass } = parts(), ok = isChord(name);
+    $$('[data-r]', root).forEach(b => b.classList.toggle('on', NOTE_IDX[b.dataset.r] === NOTE_IDX[rt]));
+    $$('[data-s]', root).forEach(b => b.classList.toggle('on', ok && b.dataset.s === suf));
+    $$('[data-b]', root).forEach(b => b.classList.toggle('on', ok && (b.dataset.b ? NOTE_IDX[b.dataset.b] === NOTE_IDX[bass] : !bass)));
     $$('[data-sc]', root).forEach(b => b.classList.toggle('on', b.dataset.sc === name));
-    const r = isChord(name) ? lookupChord(name) : null;
-    $('#cres', root).innerHTML = !CHORDS ? '<div class="err">Akkoordenlijst kon niet geladen worden.</div>' : r
-      ? `<h2 style="margin:0 0 4px;color:var(--chord)">${esc(name)} <span class="muted" style="font-size:14px;font-weight:400">${esc(r.note)}</span></h2><p class="muted" style="margin-top:0">${r.positions.length} posities – van laag naar hoog op de hals.</p><div class="cgrid wrapgrid">${positionsHtml(r.positions)}</div>`
-      : isChord(name) ? `<div class="muted">Geen grepen gevonden voor <b>${esc(name)}</b>.</div>` : '<div class="muted">Typ een akkoord, bijvoorbeeld <b>G</b>, <b>Am7</b> of <b>D/F#</b>.</div>';
-    if (r) bindPlay($('#cres', root), r.positions);
+    const res = ok && CHORDS ? chordResultHtml(name) : null;
+    $('#cres', root).innerHTML = !CHORDS ? '<div class="err">Akkoordenlijst kon niet geladen worden.</div>' : res ? res.html
+      : ok ? `<div class="muted">Geen ${S.settings.instrument === 'piano' ? 'noten' : 'grepen'} gevonden voor <b>${esc(name)}</b>.</div>` : '<div class="muted">Typ een akkoord, bijvoorbeeld <b>G</b>, <b>Am7</b> of <b>D/F#</b>, of kies hierboven.</div>';
+    if (res) bindChordResult($('#cres', root), res);
   };
+  $$('[data-r]', root).forEach(b => b.onclick = () => { const p = parts(); set(b.dataset.r, p.suf, p.bass); });
+  $$('[data-s]', root).forEach(b => b.onclick = () => { const p = parts(); set(p.rt, b.dataset.s, p.bass); });
+  $$('[data-b]', root).forEach(b => b.onclick = () => { const p = parts(); set(p.rt, p.suf, b.dataset.b); });
   $$('[data-sc]', root).forEach(b => b.onclick = () => { q.value = b.dataset.sc; draw(); });
+  $$('[data-inst]', root).forEach(b => b.onclick = () => {
+    S.settings.instrument = b.dataset.inst; saveSettings();
+    $$('[data-inst]', root).forEach(x => x.classList.toggle('on', x === b));
+    $$('.chordico').forEach(el => { el.innerHTML = chordIco(); }); // knoppen in het lied en bij Liederen
+    const sub = $('#chordSub'); if (sub) sub.textContent = chordSubtitle();
+    draw();
+  });
   q.oninput = draw; draw();
   return q;
 }
+const chordSubtitle = () => S.settings.instrument === 'piano' ? 'Grondligging en omkeringen' : 'Zes posities per akkoord, van laag naar hoog';
 // Het akkoordenboek als venster, zodat je bij je lied blijft (met de akkoorden van het lied om op te tikken)
 async function chordBookDialog(songText = '') {
   await loadChords();
@@ -2928,7 +3157,7 @@ async function chordBookDialog(songText = '') {
 const CHORD_BACK = { v: '#/more' }; // terug naar waar je vandaan kwam (Liederen of Meer)
 window.addEventListener('hashchange', e => { if (/#\/chords/.test(location.hash)) { const from = (e.oldURL.split('#')[1] || ''); if (/^\/(songs|more)/.test(from)) CHORD_BACK.v = '#' + from.split('/').slice(0, 2).join('/'); } }, true);
 VIEWS.chords = async (start = 'G') => {
-  app.innerHTML = `<header class="top"><a class="icon plain" href="${CHORD_BACK.v}" aria-label="Terug">${ico('back')}</a><h1>Akkoordenboek<small>Zes posities per akkoord, van laag naar hoog</small></h1></header>
+  app.innerHTML = `<header class="top"><a class="icon plain" href="${CHORD_BACK.v}" aria-label="Terug">${ico('back')}</a><h1>Akkoordenboek<small id="chordSub">${chordSubtitle()}</small></h1></header>
     <div class="wrap">${chordFinderHtml(start)}</div>`;
   const q = await bindChordFinder(app);
   if (q && CHORD_BACK.v === '#/songs') { q.focus(); q.select(); } // via de knop bij Liederen: meteen typen
@@ -3428,7 +3657,7 @@ VIEWS.more = async () => {
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Hele map kiezen</b> is voor een map op je tablet of een USB-stick (een map in Google Drive kan Android niet als geheel kiezen). Submappen worden labels, bijv. <i>kerst</i>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van OnSong overstappen?</b> Maak in OnSong een backup (bijv. naar Google Drive) en kies dat <b>.backup</b>-bestand hier. Je liederen en sets komen er dan in. Bestanden die er al in staan worden overgeslagen.</p></div>
     <div class="card"><h3>🎸 Gereedschap</h3>
-      <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords">🎸 Akkoordenboek</a><button class="btn sec" id="metro">${METRO_ICON} Metronoom</button></div></div>
+      <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords"><span class="chordico">${chordIco(18)}</span> Akkoordenboek</a><button class="btn sec" id="metro">${METRO_ICON} Metronoom</button></div></div>
     <div class="card"><h3>🎶 Over de koppeling met Opwekking</h3>
       <p style="margin:0 0 8px">Opwekking heeft geen open koppeling voor andere apps (de koppeling met OnSong is een gesloten samenwerking). Zo krijg je de liederen er tóch in:</p>
       <ol style="margin:0;padding-left:20px">
