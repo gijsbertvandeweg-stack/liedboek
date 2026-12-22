@@ -96,6 +96,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
 .row .t{font-weight:500;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .s{font-size:14px;color:var(--muted);letter-spacing:-.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .list>.row,.list>.swipe{margin:0;border-radius:0}
+.list>.swipe{content-visibility:auto;contain-intrinsic-size:auto 60px} /* rijen buiten beeld niet opmaken: scheelt veel bij een grote bibliotheek */
 .list>:is(.row,.swipe)::after{content:'';position:absolute;left:16px;right:0;bottom:0;height:1px;background:var(--line);z-index:2;pointer-events:none}
 @media(min-resolution:2dppx){.list>:is(.row,.swipe)::after{height:.5px}}
 .list>:is(.row,.swipe):first-child,.list>:not(.row,.swipe)+:is(.row,.swipe){border-top-left-radius:12px;border-top-right-radius:12px}
@@ -177,7 +178,11 @@ body.full nav.tabs{display:none}
 .vbar select{width:auto;padding:6px 28px 6px 10px;border-radius:8px;font-size:15px;background-color:transparent;background-position:right 7px center}
 .vrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .vbar .dbar{margin-top:8px}
-@media(max-width:699px){.vbar{padding:7px 0}.vrow,.vbar .dbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:0 12px}.vbar .dbar{margin:8px 12px 0;padding:3px}.vrow::-webkit-scrollbar,.vbar .dbar::-webkit-scrollbar{display:none}.vrow>*,.vbar .dbar>*{flex:none}.vrow>span{white-space:nowrap}}
+/* Makkelijker raken met een vinger: 44 px hoog, zonder dat je er iets van ziet */
+.vbar button{position:relative}
+.vbar button::before{content:'';position:absolute;left:0;right:0;top:50%;height:44px;margin-top:-22px}
+.vbar .grp select{height:44px;margin:-6px 0}
+@media(max-width:699px){.vbar{padding:0}.vrow,.vbar .dbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:7px 12px}.vbar .dbar{margin:1px 12px 7px;padding:3px}.vrow::-webkit-scrollbar,.vbar .dbar::-webkit-scrollbar{display:none}.vrow>*,.vbar .dbar>*{flex:none}.vrow>span{white-space:nowrap}}
 .sheet{max-width:1000px;margin:0 auto;padding:18px 20px 40vh;font-size:var(--font);line-height:1.38;letter-spacing:-.01em}
 .sheet .ln{white-space:pre-wrap;min-height:1.35em}
 .sheet .ln.wc{margin-top:.15em}
@@ -253,12 +258,13 @@ body.full nav.tabs{display:none}
 .pedaltest.ok{animation:pedalOk .6s var(--ease)}
 @keyframes pedalOk{0%{background:var(--accent-soft);transform:scale(.97)}100%{background:var(--fill);transform:none}}
 .notepage{max-width:800px;margin:0 auto;padding:24px 18px 40vh;font-size:var(--font);white-space:pre-wrap}
-.pl-item{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--card);border:0;border-radius:12px;margin-bottom:8px;min-height:58px}
-.pl-item .main{flex:1;min-width:0;cursor:pointer}
+.pl-item{display:flex;align-items:center;gap:4px;padding:4px;background:var(--card);border:0;border-radius:12px;margin-bottom:8px;min-height:58px}
+.pl-item .main{flex:1;min-width:0;cursor:pointer;padding:4px}
 .pl-item .main .t{font-weight:500;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-item .main .s{font-size:14px;color:var(--muted)}
 .pl-item .ord{display:flex;flex-direction:column}
-.pl-item .ord button,.pl-item .x{border:0;background:transparent;color:var(--muted);font-size:14px;padding:3px 7px;border-radius:8px}
+.pl-item .ord button,.pl-item .x{border:0;background:transparent;color:var(--muted);font-size:14px;padding:3px 7px;border-radius:8px;min-width:40px;min-height:30px}
+.pl-item .x{min-height:48px}
 .pl-item .ord button:active,.pl-item .x:active{background:var(--fill)}
 .pl-item.noteitem{background:var(--note);border:0}
 .pl-item.skipitem .main .t{color:var(--muted)}
@@ -315,6 +321,7 @@ body.full nav.tabs{display:none}
 .lrow select,.lrow input[type=search]{margin-top:8px;font-size:15px}
 .lrow .lnk{background:none;border:0;padding:6px 0 0;color:var(--accent);font-size:14px;font-weight:500;cursor:pointer}
 .lsug{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+@media(pointer:coarse){.chips select,.vbar select,textarea.code,.lrow select,.lrow input[type=search]{font-size:16px}} /* kleiner dan 16 px: dan zoomt een iPhone in */
 .lsug button{text-align:left;border:0;background:var(--fill);border-radius:10px;padding:9px 12px;font-size:15px;color:var(--text)}
 .drow{display:flex;align-items:center;gap:10px;padding:10px 12px;border:0;border-radius:12px;margin-bottom:8px;background:var(--fill);transition:background-color .2s,box-shadow .2s}
 .drow.keep{box-shadow:inset 0 0 0 2px var(--accent);background:var(--accent-soft)}
@@ -329,8 +336,9 @@ body.full nav.tabs{display:none}
 .drow .chip{flex:none;white-space:nowrap}
 /* tekenen met stylus */
 .inkhost{position:relative}
-canvas.ink{position:absolute;left:0;top:0;pointer-events:none;z-index:2}
-.inkhost.drawing canvas.ink{pointer-events:auto;touch-action:none;cursor:crosshair}
+.ink{position:absolute;inset:0;pointer-events:none;z-index:2}
+.ink canvas{position:absolute;left:0;pointer-events:none}
+.inkhost.drawing .ink{pointer-events:auto;touch-action:none;cursor:crosshair}
 canvas.inklive{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:3}
 .dbar{flex-basis:100%;display:flex;flex-wrap:wrap;gap:3px;align-items:center;background:var(--fill);border-radius:11px;padding:3px}
 .dbar button{border:0;background:transparent;min-width:38px;height:36px;border-radius:8px;font-size:18px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px;white-space:nowrap}
@@ -466,6 +474,10 @@ window.addEventListener('pagehide', flushPending);
 // Android-tablet (Chrome op een groot scherm doet zich soms voor als 'Linux'-computer)
 const ANDROID = /Android/i.test(navigator.userAgent) || navigator.userAgentData?.platform === 'Android'
   || (/Linux/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+// Een iPad doet zich voor als Mac, maar heeft een aanraakscherm
+const DEVICE = /iPhone|iPod/.test(navigator.userAgent) ? 'iphone' : /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ipad'
+  : ANDROID ? 'android' : /Macintosh/.test(navigator.userAgent) ? 'mac' : /Windows/.test(navigator.userAgent) ? 'windows' : 'computer';
+const APPLE_TOUCH = DEVICE === 'ipad' || DEVICE === 'iphone';
 // Zonder deze lijst toont Android eerst 'Camera / Foto's en video's'. Met de lijst opent meteen de
 // bestandskiezer (met Google Drive). Door de onbekende extensies blijven ook foto's en alle andere bestanden kiesbaar.
 const FILE_ACCEPT = '.pdf,.zip,.docx,.doc,.txt,.cho,.chordpro,.chopro,.crd,.pro,.onsong,.backup,.json';
@@ -595,8 +607,9 @@ const NORM = {
   },
   playlists(x) {
     x.name = str(x.name) || 'Playlist'; x.date = /^\d{4}-\d{2}-\d{2}$/.test(str(x.date)) ? str(x.date) : ''; x.notes = str(x.notes);
-    x.items = (Array.isArray(x.items) ? x.items : []).filter(i => i && typeof i === 'object' && (i.type === 'note' || i.songId))
-      .map(i => i.type === 'note' ? { ...i, text: str(i.text) } : { ...i, type: 'song', transpose: parseInt(i.transpose) || 0 });
+    x.items = (Array.isArray(x.items) ? x.items : []).filter(i => i && typeof i === 'object' && (i.type === 'note' || i.songId));
+    // Dezelfde objecten houden (geen kopieën): een open lied of venster schrijft anders in een oude kopie, en dan gaat de wijziging verloren
+    x.items.forEach(i => { if (i.type === 'note') i.text = str(i.text); else { i.type = 'song'; i.transpose = parseInt(i.transpose) || 0; } });
     const afsN = a => ({ text: str(a.text), key: str(a.key), bpm: Math.max(0, Math.min(260, parseInt(a.bpm) || 0)), form: str(a.form), section: str(a.section), skip: !!a.skip });
     x.items.forEach(i => {
       if (!i.afspraak || typeof i.afspraak !== 'object' || Array.isArray(i.afspraak)) { delete i.afspraak; return; }
@@ -607,7 +620,8 @@ const NORM = {
   },
   notes(x) {
     x.title = str(x.title); x.text = str(x.text); x.date = str(x.date); x.playlistId = str(x.playlistId); if (!Array.isArray(x.ink)) x.ink = []; x.updated ||= x.created || 0;
-    x.files = (Array.isArray(x.files) ? x.files : []).filter(f => f && typeof f === 'object' && f.id).map(f => ({ id: str(f.id), name: str(f.name) || 'Bijlage', type: str(f.type) }));
+    x.files = (Array.isArray(x.files) ? x.files : []).filter(f => f && typeof f === 'object' && f.id);
+    x.files.forEach(f => { f.id = str(f.id); f.name = str(f.name) || 'Bijlage'; f.type = str(f.type); });
     return x;
   },
 };
@@ -671,11 +685,15 @@ const MAJ_KEYS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B
 const MIN_KEYS = ['Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm'];
 const NOTE_IDX = { C: 0, 'B#': 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, Fb: 4, 'E#': 5, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11, Cb: 11 };
 const FLAT_KEYS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Dm', 'Gm', 'Cm', 'Fm', 'Bbm', 'Ebm']);
-const CHORD_RE = /^([A-G])([#b]?)([^\/\s]*)(?:\/([A-G])([#b]?))?$/;
-const SUFFIX_RE = /^(?:maj|min|mi|m|M|dim|aug|sus|add|no|alt|°|ø|Δ|\+|-|\d|b(?=\d)|#(?=\d)|\(|\)|,)*$/;
+const CHORD_RE = /^([A-G])([#b]?)([^\/\s]*(?:6\/9[^\/\s]*)?)(?:\/([A-G])([#b]?))?$/; // 6/9 is een akkoordsoort, geen basnoot
+const SUFFIX_RE = /^(?:6\/9|maj|min|mi|m|M|dim|aug|sus|add|no|alt|°|ø|Δ|\+|-|\d|b(?=\d)|#(?=\d)|\(|\)|,)*$/;
 function isChord(t) { const m = String(t).match(CHORD_RE); return !!m && SUFFIX_RE.test(m[3]); }
 const FILLER_RE = /^(\|+:?|:?\|+|\/+|-+|%|\.+|x\d+|\d+x|\(x?\d+x?\)|n\.?c\.?|\d+)$/i;
-function stripParen(t) { return String(t).replace(/^\(/, '').replace(/\)$/, ''); }
+// (G) wordt G, maar het haakje van C(add9) hoort bij het akkoord
+function stripParen(t) {
+  t = String(t).replace(/^\(/, '');
+  return t.endsWith(')') && t.split(')').length > t.split('(').length ? t.slice(0, -1) : t;
+}
 function lineIsChords(line) {
   const toks = String(line).trim().split(/\s+/).filter(Boolean); if (!toks.length) return false;
   let n = 0;
@@ -736,6 +754,8 @@ function useFlat(key, text) {
    ========================================================= */
 const HEAD_RE = /^(couplet|vers|verse|refrein|chorus|bridge|brug|intro|outro|pre-?chorus|pre-?refrein|tag|ending|slot|interlude|tussenspel|coda|instrumentaal|instrumental|solo|vamp|einde?|voorspel|naspel)\b[\s\d.:a-z()x×-]*$/i;
 function isHeading(t) { return t.length < 40 && !t.includes('[') && (HEAD_RE.test(t) || (/:$/.test(t) && t.length < 25)); }
+// Een gewone zin die met zo'n woord begint ("Solo Deo gloria", "Einde van de nacht") is onder een akkoordregel geen kopje
+const lyricLine = t => !/:$/.test(t) && (t.replace(/^\S+/, '').match(/[a-z]{3,}/gi) || []).length >= 2;
 function pairSegs(ch, ly) {
   const pos = []; const re = /\S+/g; let m; while ((m = re.exec(ch))) pos.push([m.index, m[0]]);
   const segs = []; if (pos[0][0] > 0) segs.push({ c: '', t: ly.slice(0, pos[0][0]) });
@@ -770,7 +790,7 @@ function parseSong(text) {
     if (isHeading(t)) { out.push({ type: 'heading', text: t.replace(/:$/, '') }); continue; }
     if (lineIsChords(raw)) {
       const nx = lines[i + 1];
-      if (nx !== undefined && nx.trim() && !lineIsChords(nx) && !/^\{/.test(nx.trim()) && !isHeading(nx.trim()) && !/\[[^\]]+\]/.test(nx)) {
+      if (nx !== undefined && nx.trim() && !lineIsChords(nx) && !/^\{/.test(nx.trim()) && (!isHeading(nx.trim()) || lyricLine(nx.trim())) && !/\[[^\]]+\]/.test(nx)) {
         out.push({ type: 'line', segs: pairSegs(raw, nx) }); i++; continue;
       }
       out.push({ type: 'chords', text: raw }); continue;
@@ -824,7 +844,7 @@ const SUFFIX_MAP = {
   sus: 'sus4', sus4: 'sus4', '4': 'sus4', sus2: 'sus2', '2': 'sus2', '7sus': '7sus4', '7sus4': '7sus4',
   add9: 'add9', add2: 'add9', '(add9)': 'add9', '(add2)': 'add9', madd9: 'madd9', 'm(add9)': 'madd9', madd2: 'madd9',
   dim: 'dim', '°': 'dim', o: 'dim', dim7: 'dim7', '°7': 'dim7', o7: 'dim7', 'ø': 'm7b5', 'ø7': 'm7b5', m7b5: 'm7b5', 'm7(b5)': 'm7b5',
-  aug: 'aug', '+': 'aug', aug7: 'aug7', '+7': 'aug7', '7#5': 'aug7', '6': '6', m6: 'm6', '69': '69', m69: 'm69',
+  aug: 'aug', '+': 'aug', aug7: 'aug7', '+7': 'aug7', '7#5': 'aug7', '6': '6', m6: 'm6', '69': '69', m69: 'm69', '6/9': '69', 'm6/9': 'm69',
   '9': '9', m9: 'm9', maj9: 'maj9', M9: 'maj9', '11': '11', m11: 'm11', maj11: 'maj11', '13': '13', maj13: 'maj13',
   '7b9': '7b9', '7#9': '7#9', '7b5': '7b5', '9#11': '9#11', mmaj7: 'mmaj7', 'm(maj7)': 'mmaj7', mM7: 'mmaj7',
   '5': '5', add11: 'add11', add4: 'add11', '(add4)': 'add11', '7sus2': '7sus2', sus2sus4: 'sus2sus4', m13: 'm13', min13: 'm13',
@@ -1085,6 +1105,7 @@ const Metro = {
   stop() { this.running = false; clearTimeout(this.timer); $$('.mdots i', this.el || document).forEach(d => d.classList.remove('on')); this.update(); },
   loop() {
     if (!this.running) return; const c = audioCtx();
+    while (this.next < c.currentTime - 0.03) { this.next += 60 / this.bpm; this.beat++; } // na een hapering: gemiste tikken overslaan, niet inhalen
     while (this.next < c.currentTime + 0.15) { this.beat %= this.beats; this.click(this.beat, this.next); this.next += 60 / this.bpm; this.beat = (this.beat + 1) % this.beats; }
     this.timer = setTimeout(() => this.loop(), 25);
   },
@@ -1126,7 +1147,7 @@ const Metro = {
       $('#mMinus', e).onclick = () => this.setBpm(this.bpm - 1);
       $('#mPlus', e).onclick = () => this.setBpm(this.bpm + 1);
       $('#mRange', e).oninput = ev => this.setBpm(+ev.target.value);
-      $('#mBeats', e).onchange = ev => { this.beats = +ev.target.value; this.update(); };
+      $('#mBeats', e).onchange = ev => { this.beats = +ev.target.value; this.update(); ev.target.blur(); };
       $('#mTap', e).onclick = () => this.tap();
       $('#mPlay', e).onclick = () => this.running ? this.stop() : this.start();
       $('#mVol', e).oninput = ev => { S.settings.metroVol = +ev.target.value; saveSettings(); };
@@ -1177,15 +1198,36 @@ function paintStroke(c, s, k, ox = 0, oy = 0) {
 // Lijnen worden opgeslagen relatief aan de breedte, zodat ze meeschalen met het scherm
 function createInk(host, strokes, onChange, opts = {}) {
   host.classList.add('inkhost');
-  const cv = document.createElement('canvas'); cv.className = 'ink'; host.appendChild(cv);
-  const ctx = cv.getContext('2d');
-  let W = 0, H = 0, dpr = 1, cur = null, scr = null; const undo = [];
+  // De laag is opgedeeld in stroken van ongeveer een scherm. Alleen een strook in beeld waar iets op staat, kost geheugen.
+  // Eén groot vel werd bij een lange PDF wazig, en een iPad toont een te groot vel helemaal niet.
+  const cv = document.createElement('div'); cv.className = 'ink'; host.appendChild(cv);
+  const STRIP = 1024;
+  let W = 0, H = 0, dpr = 1, cur = null, scr = null, strips = []; const undo = [], span = new WeakMap();
   const api = { drawing: false };
-  const redraw = () => { ctx.clearRect(0, 0, cv.width, cv.height); for (const s of strokes) paintStroke(ctx, s, W * dpr); };
+  const spanOf = s => { // van welke tot welke hoogte loopt deze lijn?
+    let b = span.get(s); if (b) return b;
+    b = [Infinity, 0]; for (let i = 1; i < s.p.length; i += 3) { b[0] = Math.min(b[0], s.p[i]); b[1] = Math.max(b[1], s.p[i]); }
+    b[0] -= s.w; b[1] += s.w; span.set(s, b); return b;
+  };
+  const touches = (s, t) => { const [a, b] = spanOf(s); return b * W >= t.top && a * W <= t.top + t.h; };
+  const paint = t => {
+    const here = t.near ? strokes.filter(s => touches(s, t)) : [];
+    if (!here.length) { if (t.c.width) t.c.width = t.c.height = 0; return; }
+    const w = Math.round(W * dpr), h = Math.round(t.h * dpr), ctx = t.c.getContext('2d');
+    if (t.c.width !== w || t.c.height !== h) { t.c.width = w; t.c.height = h; } else ctx.clearRect(0, 0, w, h);
+    for (const s of here) paintStroke(ctx, s, W * dpr, 0, -t.top * dpr);
+  };
+  const redraw = () => strips.forEach(paint);
+  const seen = new IntersectionObserver(es => es.forEach(e => { const t = strips.find(x => x.c === e.target); if (t && t.near !== e.isIntersecting) { t.near = e.isIntersecting; paint(t); } }), { rootMargin: '50% 0px' });
   const resize = () => {
     W = host.clientWidth; H = Math.max(host.offsetHeight, 50); if (!W) return;
-    dpr = Math.min(window.devicePixelRatio || 1, 2.5, 15000 / H);
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    // de naden precies op een heel schermpunt leggen, anders zie je er een lijntje
+    const whole = v => { for (let k = 0; k < 64; k++) if (Math.abs((v - k) * dpr - Math.round((v - k) * dpr)) < .01) return v - k; return v; };
+    const y = host.getBoundingClientRect().top + window.scrollY, y0 = whole(Math.floor(y)) - y, sh = whole(STRIP), n = Math.ceil((H - y0) / sh), px = v => Math.round(v * dpr) / dpr;
+    while (strips.length > n) { const t = strips.pop(); seen.unobserve(t.c); t.c.width = 0; t.c.remove(); }
+    while (strips.length < n) { const t = { c: document.createElement('canvas'), near: false }; t.c.width = t.c.height = 0; cv.appendChild(t.c); strips.push(t); seen.observe(t.c); }
+    strips.forEach((t, i) => { t.top = y0 + i * sh; t.h = px(Math.min(sh, H - t.top)); t.c.style.cssText = `top:${t.top}px;width:${px(W)}px;height:${t.h}px`; });
     redraw();
   };
   const ro = new ResizeObserver(() => requestAnimationFrame(resize)); ro.observe(host);
@@ -1239,11 +1281,11 @@ function createInk(host, strokes, onChange, opts = {}) {
     if (scr && e.pointerId === scr.id) { scr = null; return; }
     if (!cur || e.pointerId !== cur.id) return;
     if (cur.erase) { if (cur.removed.length) { undo.push({ erase: cur.removed }); onChange(); } }
-    else { strokes.push(cur.s); undo.push({ add: cur.s }); paintStroke(ctx, cur.s, W * dpr); clearLive(); onChange(); opts.onStroke?.(cur.s); }
+    else { strokes.push(cur.s); undo.push({ add: cur.s }); strips.forEach(t => { if (touches(cur.s, t)) paint(t); }); clearLive(); onChange(); opts.onStroke?.(cur.s); }
     cur = null;
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-  api.setDrawing = on => { api.drawing = on; host.classList.toggle('drawing', on); };
+  api.setDrawing = on => { api.drawing = on; host.classList.toggle('drawing', on); if (!on) live.width = live.height = 0; };
   api.undo = () => {
     const u = undo.pop(); if (!u) return;
     if (u.add) { const i = strokes.lastIndexOf(u.add); if (i >= 0) strokes.splice(i, 1); }
@@ -1252,8 +1294,9 @@ function createInk(host, strokes, onChange, opts = {}) {
     redraw(); onChange();
   };
   api.clear = () => { if (!strokes.length) return; undo.push({ clear: strokes.splice(0) }); redraw(); onChange(); };
-  api.destroy = () => { ro.disconnect(); cv.remove(); live.remove(); };
+  api.destroy = () => { ro.disconnect(); seen.disconnect(); strips.forEach(t => { t.c.width = 0; }); live.width = 0; cv.remove(); live.remove(); };
   api.width = () => W;
+  api.bottom = () => strokes.reduce((a, s) => { for (let i = 1; i < s.p.length; i += 3) a = Math.max(a, s.p[i]); return a; }, 0) * W;
   resize(); return api;
 }
 function inkBarHtml() {
@@ -1354,37 +1397,87 @@ function setPages(s, r) {
 }
 // Het bestand alleen weggooien als geen ander lied het nog gebruikt (opgeknipte liederen delen één PDF)
 async function releaseFile(song) { if (song.pdfId && !S.songs.some(x => x.id !== song.id && x.pdfId === song.pdfId)) await DB.del('files', song.pdfId); }
+// Bladen van een PDF op het scherm. Elk blad krijgt meteen een leeg vel op de juiste hoogte, zodat scrollen, het pedaal en de tekenlaag kloppen.
+// Getekend wordt eerst wat je ziet, dan een scherm eromheen, en dan de rest zolang er ruimte is. Een lied van een paar bladen staat zo
+// helemaal klaar; van een lange bundel worden de verste bladen weer leeggemaakt, anders loopt het geheugen van de tablet vol.
+const MAX_CANVAS = 16e6, MAX_SHEETS = 32e6; // pixels: het grootste tekenvlak dat ook een iPad aankan, en alle bladen samen
+function pdfSheets(el, pdf, from, views, cleanupList) {
+  const near = new Set(); let busy = null, task = null, off = false;
+  const list = views.map((v, i) => {
+    const c = document.createElement('canvas'); c.className = 'pdfpage'; c.style.aspectRatio = v.width + '/' + v.height;
+    const x = { c, v, no: from + i, px: 0, bad: false }; el.appendChild(c); empty(x); return x;
+  });
+  function empty(x) { x.c.width = 20; x.c.height = Math.max(1, Math.round(20 * x.v.height / x.v.width)); x.px = 0; }
+  const scaleOf = v => Math.min(Math.min(el.clientWidth || 800, 1000) / v.width * Math.min(window.devicePixelRatio || 1, 3), Math.sqrt(MAX_CANVAS / (v.width * v.height)));
+  const sharp = x => x.px && x.c.width >= x.v.width * scaleOf(x.v) * 0.8; // na draaien of inzoomen kan een blad te grof zijn
+  const away = x => { const b = x.c.getBoundingClientRect(); return b.bottom < 0 ? window.innerHeight - b.bottom : b.top; }; // verder in het lied gaat voor terug
+  const total = () => list.reduce((a, x) => a + x.px, 0);
+  const pick = () => {
+    const todo = list.filter(x => !x.bad && !sharp(x)).map(x => [near.has(x) ? 0 : 1, away(x), x]).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0];
+    if (!todo) return null;
+    const x = todo[2], need = x.v.width * x.v.height * scaleOf(x.v) ** 2;
+    if (todo[0]) return total() - x.px + need <= MAX_SHEETS ? x : null; // niet in de buurt: alleen als er ruimte over is
+    const far = list.filter(y => y.px && y !== x && !near.has(y)).map(y => [Math.abs(away(y)), y]).sort((a, b) => b[0] - a[0]);
+    while (far.length && total() - x.px + need > MAX_SHEETS) empty(far.shift()[1]);
+    return x;
+  };
+  const draw = async () => {
+    if (busy || off) return;
+    if (!el.isConnected) return stop();
+    const x = busy = pick(); if (!x) return;
+    try {
+      const page = await pdf.getPage(x.no); if (off) return;
+      const vp = page.getViewport({ scale: scaleOf(x.v) }), c = x.px ? document.createElement('canvas') : x.c; // staat er al iets: pas wisselen als het nieuwe klaar is
+      c.width = vp.width; c.height = vp.height; x.px ||= c.width * c.height;
+      task = page.render({ canvasContext: c.getContext('2d'), viewport: vp }); await task.promise; page.cleanup();
+      if (c !== x.c) { x.c.width = c.width; x.c.height = c.height; x.c.getContext('2d').drawImage(c, 0, 0); x.px = c.width * c.height; c.width = c.height = 0; }
+    } catch (e) {
+      if (off) return;
+      empty(x);
+      if (e?.name !== 'RenderingCancelledException') { console.warn(e); x.bad = true; toast(`Blad ${x.no} kon niet getekend worden`); }
+    } finally { busy = task = null; }
+    draw();
+  };
+  const seen = new IntersectionObserver(es => {
+    if (!el.isConnected) return stop();
+    for (const e of es) { const x = list.find(y => y.c === e.target); if (e.isIntersecting) near.add(x); else near.delete(x); }
+    if (busy && !near.has(busy) && list.some(x => near.has(x) && !x.px)) task?.cancel(); // snel doorgebladerd: eerst wat je nu ziet
+    draw();
+  }, { root: el.closest('.preview'), rootMargin: '100% 0px' });
+  const wide = new ResizeObserver(() => draw());
+  function stop() {
+    if (off) return; off = true; task?.cancel(); seen.disconnect(); wide.disconnect();
+    list.forEach(x => { x.c.width = x.c.height = 0; }); pdf.destroy();
+  }
+  cleanupList?.push(stop);
+  list.forEach(x => seen.observe(x.c)); wide.observe(el);
+}
 async function renderAttachment(el, fileId, cleanupList, range) {
-  el.innerHTML = '<div class="pad muted">Laden…</div>';
+  el.innerHTML = '<div class="pad muted">Laden…</div>'; el.dataset.load = '1';
+  const laid = () => { if (el.dataset.load) { delete el.dataset.load; el.dispatchEvent(new Event('laid')); } }; // de hoogte klopt nu
   try {
     const f = await DB.get('files', fileId); if (!f) throw new Error('bestand niet gevonden');
     if ((f.type || '').includes('wordprocessingml') || /\.docx$/i.test(f.name || '')) {
       const imgs = await docxImages(f.data); if (!imgs.length) throw new Error('er staan geen afbeeldingen in dit Word-bestand');
       el.innerHTML = '';
       for (const b of imgs) { const url = URL.createObjectURL(b); cleanupList?.push(() => URL.revokeObjectURL(url)); const im = document.createElement('img'); im.className = 'pdfpage'; im.alt = ''; im.src = url; el.appendChild(im); }
-      return;
+      await Promise.all($$('img', el).map(im => im.decode().catch(() => { }))); return;
     }
     if ((f.type || '').startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(f.name || '')) {
       const url = URL.createObjectURL(new Blob([f.data], { type: f.type || 'image/jpeg' })); cleanupList?.push(() => URL.revokeObjectURL(url));
-      el.innerHTML = `<img class="pdfpage" src="${url}" alt="">`; return;
+      el.innerHTML = `<img class="pdfpage" src="${url}" alt="">`; await el.firstChild.decode().catch(() => { }); return;
     }
     await loadPdfJs();
     const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(f.data.slice(0)) }).promise;
-    el.innerHTML = '';
-    const w = Math.min(el.clientWidth || 800, 1000);
     try {
       if (range && range[0] > pdf.numPages) throw new Error(`pagina ${range[0]} bestaat niet, deze PDF heeft ${pdf.numPages} pagina's. Pas het aan bij ✏️ Bewerken`);
       const [from, to] = clampRange(range, pdf.numPages);
-      for (let p = from; p <= to; p++) {
-        if (!el.isConnected) return;
-        const page = await pdf.getPage(p); const v1 = page.getViewport({ scale: 1 });
-        const vp = page.getViewport({ scale: (w / v1.width) * Math.min(window.devicePixelRatio || 1, 3) });
-        const c = document.createElement('canvas'); c.className = 'pdfpage'; c.width = vp.width; c.height = vp.height; el.appendChild(c);
-        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-      }
-      return pdf.numPages;
-    } finally { pdf.destroy(); } // geheugen vrijgeven: de pagina's staan al op het scherm
+      const views = await Promise.all(Array.from({ length: to - from + 1 }, async (_, i) => { const { width, height } = (await pdf.getPage(from + i)).getViewport({ scale: 1 }); return { width, height }; }));
+      if (!el.isConnected) return pdf.destroy(); // intussen al weg van dit scherm
+      el.innerHTML = ''; pdfSheets(el, pdf, from, views, cleanupList);
+    } catch (e) { pdf.destroy(); throw e; }
   } catch (e) { el.innerHTML = `<div class="pad err">Bestand kon niet geladen worden (${esc(e.message)}).</div>`; }
+  finally { laid(); }
 }
 // Onderaan Opwekking-bladen staat "Kopiëren van bladmuziek schaadt de belangen van…". Dat hoort niet bij het lied.
 const FOOT_MAIN = /kopi[eëé]+ren\s+van\s+(?:blad)?muziek|schaadt\s+de\s+belangen/i;
@@ -1469,6 +1562,18 @@ async function pdfDocText(pdf, from, to, plain = false) {
 }
 /* ---------- Zip-bestanden: Word, een OnSong-backup of een ingepakte map ----------
    We lezen alleen de stukken die nodig zijn, zodat ook hele grote bestanden passen. */
+// Tekst uit een bestand: gewoonlijk UTF-8, maar Kladblok op Windows bewaart ook ANSI of UTF-16. Anders wordt é een vraagteken.
+function decodeText(buf) {
+  const b = new Uint8Array(buf), read = (kind, fatal = false) => new TextDecoder(kind, { fatal }).decode(b).normalize('NFC');
+  if (b[0] === 0xff && b[1] === 0xfe) return read('utf-16le');
+  if (b[0] === 0xfe && b[1] === 0xff) return read('utf-16be');
+  try { return read('utf-8', true); } catch { return read('windows-1252'); }
+}
+// Bestandsnamen in een zip van Windows staan in de oude DOS-tekenset (codepagina 850)
+const CP850 = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u00ad±‗¾¶§÷¸°¨·¹³²■\u00a0';
+function decodeName(b) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return [...b].map(c => c < 128 ? String.fromCharCode(c) : CP850[c - 128]).join(''); }
+}
 async function zipOpen(blob) {
   const size = blob.size, tl = Math.min(size, 65557);
   const tail = new DataView(await blob.slice(size - tl).arrayBuffer());
@@ -1481,13 +1586,13 @@ async function zipOpen(blob) {
     const z = new DataView(await blob.slice(at, at + 56).arrayBuffer());
     if (z.getUint32(0, true) === 0x06064b50) { n = Number(z.getBigUint64(32, true)); cdSize = Number(z.getBigUint64(40, true)); cdOff = Number(z.getBigUint64(48, true)); }
   }
-  const cd = new DataView(await blob.slice(cdOff, cdOff + cdSize).arrayBuffer()), dec = new TextDecoder(), list = [];
+  const cd = new DataView(await blob.slice(cdOff, cdOff + cdSize).arrayBuffer()), list = [];
   let p = 0;
   for (let k = 0; k < n && p + 46 <= cd.byteLength; k++) {
     if (cd.getUint32(p, true) !== 0x02014b50) break;
     const flags = cd.getUint16(p + 8, true), method = cd.getUint16(p + 10, true), nl = cd.getUint16(p + 28, true), el = cd.getUint16(p + 30, true), cl = cd.getUint16(p + 32, true), attr = cd.getUint32(p + 38, true);
     let csize = cd.getUint32(p + 20, true), usize = cd.getUint32(p + 24, true), off = cd.getUint32(p + 42, true);
-    const name = dec.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nl));
+    const name = decodeName(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nl)).replace(/\\/g, '/'); // PowerShell schrijft mappen met \
     for (let x = p + 46 + nl, end = x + el; x + 4 <= end;) {
       const id = cd.getUint16(x, true), len = cd.getUint16(x + 2, true);
       if (id === 1) { let q = x + 4; const rd = () => { const v = Number(cd.getBigUint64(q, true)); q += 8; return v; }; if (usize === 0xffffffff) usize = rd(); if (csize === 0xffffffff) csize = rd(); if (off === 0xffffffff) off = rd(); }
@@ -1625,7 +1730,7 @@ const FILE_EXT = /\.(pdf|docx?|txt|text|cho|chordpro|chopro|crd|pro|onsong|png|j
 function parseSongName(raw, guessNumber = true) {
   const out = { title: '', number: '', key: '', capo: 0, tag: '' };
   const K = '([A-G][b#]?m?)';
-  let t = String(raw || '').replace(FILE_EXT, '').trim()
+  let t = String(raw || '').normalize('NFC').replace(FILE_EXT, '').trim() // een Mac bewaart é als e met een los accent
     .replace(/\s*\(\d{1,2}\)$/, '').replace(/\s*-\s*(?:Mac|MacBook|iMac|PC|Laptop)\b.*$/i, '').replace(/\s+kopie$/i, '')
     .replace(/^(\S*[-_]\S*)\s\d$/, '$1'); // "De-kerk-van 1" = kopie
   // capo: "(CAPO3)", "capo1", "Cap 5", "Capo_4e_Fret"
@@ -1717,6 +1822,8 @@ function parsePasted(txt, fallbackTitle = '') {
   const content = lines.join('\n').replace(/^\n+|\s+$/g, '');
   return newSong({ ...meta, content, source: meta.number ? 'opwekking' : 'eigen' });
 }
+// Een document in Muzikale afspraken blijft letterlijk staan: "toonsoort C" of "Tempo: 92" hoort daar bij een van de liederen, niet bij het document
+const asDocument = (song, text) => Object.assign(song, { content: String(text).replace(/\r/g, '').replace(/^\n+|\s+$/g, ''), number: '', key: '', capo: 0, tempo: '', time: '' });
 // Een zip-bestand (bijv. een ingepakte map uit Google Drive) wordt een lijst losse bestanden.
 // De naam van de submap wordt een label, bijv. "kerst".
 function zipItems(z) {
@@ -1725,30 +1832,33 @@ function zipItems(z) {
   const root = parts.length && parts.every(p => p.length > 1 && p[0] === parts[0][0]) ? 1 : 0;
   return ok.map((e, i) => {
     const p = parts[i], name = p[p.length - 1], folder = p.length - 1 > root ? p[p.length - 2] : '';
-    return { name, kind: fileKind({ name }), tag: folder.toLowerCase(), load: async () => new File([await zipRead(z, e)], name, { type: guessType(name) }) };
+    return { name, kind: fileKind({ name }), tag: folder.normalize('NFC').toLowerCase(), load: async () => new File([await zipRead(z, e)], name, { type: guessType(name) }) };
   });
 }
 const IMPORT_KINDS = ['pdf', 'image', 'docx', 'text'];
 async function importDialog(list) {
   const files = [...list]; if (!files.length) return;
-  const backup = files.find(f => fileKind(f) === 'json'); if (backup) return importBackupFile(backup);
-  const onsong = [], items = [], bad = [];
+  const json = files.filter(f => fileKind(f) === 'json'); if (json.length && files.length === 1) return importBackupFile(json[0]);
+  const onsong = [], items = [], bad = [], backs = [];
   const zips = files.filter(f => fileKind(f) === 'zip');
   if (zips.length) modal('<h2>Bestand openen…</h2><p class="muted" style="margin-top:0">Even geduld.</p>');
   for (const f of zips) {
     try {
       const z = await zipOpen(f);
-      if (z.list.some(e => e.name === 'liedboek.json')) { closeModal(); return restoreZip(z); } // een Liedboek-backup
+      if (z.list.some(e => e.name === 'liedboek.json')) { if (files.length === 1) { closeModal(); return restoreZip(z); } backs.push({ name: f.name, z }); continue; } // een Liedboek-backup
       if (z.list.some(e => /(^|\/)OnSong\.sqlite3$/.test(e.name))) onsong.push({ name: f.name, z });
       else items.push(...zipItems(z));
     } catch (e) { console.warn(e); bad.push(f.name); }
   }
-  for (const f of files) if (fileKind(f) !== 'zip') items.push({ name: f.name, kind: fileKind(f), tag: (f._dir?.[f._dir.length - 1] || '').toLowerCase(), load: async () => f });
+  for (const f of files) if (fileKind(f) !== 'zip') items.push({ name: f.name, kind: fileKind(f), tag: (f._dir?.[f._dir.length - 1] || '').normalize('NFC').toLowerCase(), load: async () => f });
   const use = items.filter(it => IMPORT_KINDS.includes(it.kind) && !isJunkName(it.name));
-  const skipNames = [...items.filter(it => !use.includes(it)).map(it => it.name + ' (geen bladmuziek)'), ...bad.map(n => n + ' (kon niet geopend worden)')], skip = skipNames.length;
+  const skipNames = [...items.filter(it => !use.includes(it)).map(it => it.name + ' (geen bladmuziek)'), ...bad.map(n => n + ' (kon niet geopend worden)'), ...backs.map(b => b.name + ' (dit is een backup: kies die apart bij Meer → Backup terugzetten)')], skip = skipNames.length;
   const kinds = {}; use.forEach(it => { kinds[it.kind] = (kinds[it.kind] || 0) + 1; });
   const names = { pdf: 'PDF', image: 'foto', docx: 'Word', text: 'tekst/ChordPro' };
   const lines = [...onsong.map(o => `🎵 OnSong-backup <span class="muted">(${esc(o.name)})</span>`), ...Object.entries(kinds).map(([k, n]) => `${n}× ${names[k]}`)];
+  if (!lines.length && backs.length + json.length > 1) { closeModal(); return toast('Dit zijn meerdere backups. Zet ze één voor één terug.', 4500); }
+  if (!lines.length && backs.length === 1) { closeModal(); return restoreZip(backs[0].z); }
+  if (!lines.length && json.length === 1) { closeModal(); return importBackupFile(json[0]); }
   if (!lines.length) { closeModal(); return toast(bad.length ? 'Dit bestand kon niet geopend worden' : 'Hier zitten geen liederen in', 3500); }
   const plainNum = use.some(it => /^\s*\d{1,4}(?!\d)/.test(it.name));
   const nums = use.filter(it => parseSongName(it.name, true).number).length;
@@ -1796,7 +1906,7 @@ async function hashIndex(setProg) {
   for (let i = 0; i < todo.length; i++) {
     setProg(`Bestaande liederen nalopen… ${i + 1} van ${todo.length}`);
     const f = await DB.get('files', todo[i].pdfId), h = f?.data ? await sha256(f.data) : '';
-    todo[i].srcHashes = h ? [h] : []; await saveSong(todo[i]);
+    todo[i].srcHashes = h ? [h] : []; await DB.put('songs', todo[i]); // niet saveSong: het lied is niet gewijzigd
   }
   const map = new Map();
   for (const s of S.songs) for (const h of s.srcHashes || []) {
@@ -1829,8 +1939,7 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
       const it = items[i]; setProg(`${i + 1} van ${items.length}: ${it.name}`, i / items.length);
       try { await importOne(it, hashes, R, opw, extract, map); } catch (e) { console.warn(e); R.skipped.push(it.name + ' (' + e.message + ')'); }
     }
-  } finally { wakeLock?.release?.(); wakeLock = null; }
-  closeModal();
+  } finally { letSleep(); closeModal(); }
   const nSkip = R.skipped.length;
   if (split) { // "Hier staan meerdere liederen in": meteen door naar opknippen
     const s = R.made.find(x => x.pdfId && attachKind(x) === 'pdf') || R.dupSongs.find(x => x.pdfId && !x.pages && attachKind(x) === 'pdf');
@@ -1883,7 +1992,7 @@ async function chordsFromPdfs() {
       } catch (e) { console.warn(e); Object.assign(s, old); bad.push(s.title); }
     }
   } catch (e) { console.warn(e); if (box?.isConnected) closeModal(); return toast('Het lezen van PDF\'s lukt nu niet. Probeer het later nog eens.', 4000); }
-  finally { wakeLock?.release?.(); wakeLock = null; }
+  finally { letSleep(); }
   const list = (t, a) => a.length ? `<details><summary class="muted" style="cursor:pointer">${t}: ${nLied(a.length)}</summary><p class="muted" style="font-size:13px;word-break:break-word">${a.map(esc).join('<br>')}</p></details>` : '';
   if (location.hash === '#/more') route();
   modal(`<h2>${stop ? 'Gestopt' : 'Klaar ✔'}</h2>
@@ -1901,12 +2010,13 @@ async function importOne(it, hashes, R, opw, extract, map = 'auto') {
     R.dup++; R.dupSongs?.push(ex); return;
   }
   const meta = parseSongName(it.name, opw), tags = [meta.tag, it.tag].filter(Boolean).join(', ');
-  const text = kind === 'text' ? new TextDecoder().decode(buf) : kind === 'docx' ? await docxTextOrNull(buf) : null;
+  const text = kind === 'text' ? decodeText(buf) : kind === 'docx' ? await docxTextOrNull(buf) : null;
   if (text !== null) {
     if (!text.trim()) { R.skipped.push(it.name + ' (leeg)'); return; }
     const song = parsePasted(text, meta.title);
+    if (map === 'afspraken') asDocument(song, text);
     if (meta.number && !song.number) song.number = meta.number;
-    song.key ||= meta.key; song.capo ||= meta.capo; song.tags = [song.tags, tags].filter(Boolean).join(', ');
+    if (map !== 'afspraken') { song.key ||= meta.key; song.capo ||= meta.capo; } song.tags = [song.tags, tags].filter(Boolean).join(', ');
     const tm = importMap(map, song.number, true);
     // Alleen koppelen aan een lied met hetzelfde nummer in dezelfde map (Akkoorden en Bladmuziek blijven apart)
     const ex = song.number ? S.songs.find(s => String(s.number) === String(song.number) && !(s.content || '').trim() && mapOf(s) === tm) : null;
@@ -2013,8 +2123,9 @@ function pasteDialog(prefill = '') {
     <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="pasteOk">Opslaan</button></div>`);
   bindMapChoice(m, 'pMap');
   $('#pasteOk', m).onclick = async () => {
-    const t = $('#pasteTxt', m).value; if (!t.trim()) return;
-    const s = parsePasted(t); setMap(s, importMap($('input[name=pMap]:checked', m)?.value || 'auto', s.number, true));
+    const t = $('#pasteTxt', m).value; if (!t.trim()) { $('#pasteTxt', m).focus(); return toast('Plak of typ eerst een lied'); }
+    const s = parsePasted(t), pm = $('input[name=pMap]:checked', m)?.value || 'auto'; if (pm === 'afspraken') asDocument(s, t);
+    setMap(s, importMap(pm, s.number, true));
     await saveSong(s); closeModal(); go('#/song/' + s.id);
   };
 }
@@ -2170,7 +2281,7 @@ async function netFile(blob, name, host) {
   if (bin.includes('%PDF-')) return make('application/pdf', '.pdf'); // na zip: een zip kan met een PDF beginnen
   if (/^(?:\{\s*["}]|\[\s*["{\]])/.test(start)) return /"app"\s*:\s*"liedboek"/.test(bin) ? make('application/json', '.json') : { why: 'type' };
   if (blob.size > 2e6) return { why: 'type' };
-  const txt = await blob.text();
+  const txt = decodeText(await blob.arrayBuffer());
   if (/[\x00-\x08\x0e-\x1a]/.test(txt)) return { why: 'type' };
   return NET_TEXT.test(name) || looksLikeChords(txt) || /\{\s*(?:title|t)\s*:/i.test(txt) ? make('text/plain', '.txt') : { why: 'type' };
 }
@@ -2264,7 +2375,7 @@ async function takeInbox() {
   const db = await openInbox();
   return new Promise((res, rej) => {
     const t = db.transaction('items', 'readwrite'), st = t.objectStore('items'); const r = st.getAll();
-    r.onsuccess = () => st.clear(); t.oncomplete = () => res(r.result || []); t.onerror = () => rej(t.error);
+    r.onsuccess = () => st.clear(); t.oncomplete = () => res(r.result || []); t.onerror = t.onabort = () => rej(t.error);
   });
 }
 
@@ -2272,18 +2383,38 @@ async function takeInbox() {
    Modals
    ========================================================= */
 const REDUCED = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Is er in dit venster iets getypt dat nog niet bewaard is? (zoekvelden tellen niet mee)
+const typedIn = bg => $$('textarea,input:not([type=search],[type=checkbox],[type=radio],[type=range],[type=file],#cq)', bg).some(el => el.value !== el.defaultValue);
+// Naast het venster getikt of de terugknop: alleen sluiten als er niets verloren gaat
+function mayClose(bg) {
+  if (bg.dataset.lock) { if ($('.actions', bg)) toast('Kies eerst een knop in dit venster'); return false; }
+  if (typedIn(bg)) { toast('Wat je typte is nog niet bewaard. Kies eerst een knop in dit venster', 3500); return false; }
+  return true;
+}
+// Terugknop van Android (en Esc): sluit het venster, niet het scherm erachter of de hele app
+function onBack(bg, close) {
+  if (!('CloseWatcher' in window)) { bg._esc = close; return; } // Safari en Firefox: zie hieronder
+  try { bg._back = new CloseWatcher(); } catch { return; }
+  bg._back.onclose = () => { bg._back = null; if (!bg.isConnected) return; if (mayClose(bg)) close(); else onBack(bg, close); };
+}
+if (!('CloseWatcher' in window)) document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.isComposing || document.fullscreenElement) return;
+  const bg = $$('.modal-bg:not(.closing)').pop(); if (!bg?._esc) return; // alleen het bovenste venster
+  e.preventDefault(); if (mayClose(bg)) bg._esc();
+});
+function dropModal(bg) { const w = bg._back; bg._back = null; w?.destroy(); bg._gone?.(); }
 function modal(html) {
   const swap = !!$('#modalBg'); // een venster vervangt een ander: geen nieuwe schuif-animatie, alleen de inhoud wisselt
-  if (swap) $('#modalBg').remove(); else closeModal();
+  if (swap) { const old = $('#modalBg'); old.remove(); dropModal(old); } else closeModal();
   const bg = document.createElement('div'); bg.className = 'modal-bg'; bg.id = 'modalBg';
   bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><div class="grab" aria-hidden="true"></div>${html}</div>`;
   if (swap) { bg.style.animation = 'none'; bg.firstChild.style.animation = 'popIn .22s ease both'; }
-  bg.addEventListener('click', e => { if ((e.target === bg && !bg.dataset.lock) || e.target.closest('[data-close]')) closeModal(); });
-  document.body.appendChild(bg); sheetDrag(bg); return bg;
+  bg.addEventListener('click', e => { if (e.target.closest('[data-close]') || (e.target === bg && mayClose(bg))) closeModal(); });
+  document.body.appendChild(bg); sheetDrag(bg); onBack(bg, closeModal); return bg;
 }
 function closeModal() {
   const bg = $('#modalBg'); if (!bg) return;
-  bg.removeAttribute('id'); $$('[id]', bg).forEach(el => el.removeAttribute('id')); // oude velden mogen niet meer gevonden worden
+  dropModal(bg); bg.removeAttribute('id'); $$('[id]', bg).forEach(el => el.removeAttribute('id')); // oude velden mogen niet meer gevonden worden
   if (REDUCED()) { bg.remove(); return; }
   const m = bg.firstChild; if (m) { m.style.animation = ''; if (m.style.transform) { m.style.transition = 'transform .3s cubic-bezier(.4,0,.9,.6)'; m.style.transform = 'translateY(100%)'; m.style.animation = 'none'; } }
   bg.classList.add('closing'); setTimeout(() => bg.remove(), 300);
@@ -2312,7 +2443,7 @@ function sheetDrag(bg) {
     const v = h.length > 1 && b[0] > a[0] ? (b[1] - a[1]) / (b[0] - a[0]) * 1000 : 0; // px per seconde, alleen van de laatste beweging (stilhouden = geen vaart)
     const proj = d + (v / 1000) * .998 / (1 - .998); // waar het venster heen zou glijden
     st = null;
-    if (d > 0 && proj > m.offsetHeight * .4) { closeModal(); return; }
+    if (d > 0 && proj > m.offsetHeight * .4 && mayClose(bg)) { closeModal(); return; }
     m.style.transition = 'transform .45s cubic-bezier(.32,.72,0,1)'; m.style.transform = '';
     setTimeout(() => { if (!m.style.transform) m.style.transition = ''; }, 460);
   };
@@ -2325,7 +2456,9 @@ function confirmBox(title, text, yes = 'Ja', no = 'Annuleren', stack = false) {
     let m;
     if (stack) { m = document.createElement('div'); m.className = 'modal-bg'; m.style.zIndex = 55; m.innerHTML = `<div class="modal" role="alertdialog" aria-modal="true">${html}</div>`; document.body.appendChild(m); }
     else m = modal(html);
-    const done = v => { if (stack) m.remove(); else closeModal(); res(v); };
+    // weggetikt of teruggegaan is hetzelfde als nee: anders blijft wat erop wacht voorgoed hangen
+    const done = v => { res(v); if (stack) { m.remove(); dropModal(m); } else closeModal(); };
+    if (stack) onBack(m, () => done(false)); else m._gone = () => res(false);
     $('#cNo', m).onclick = () => done(false);
     $('#cYes', m).onclick = () => done(true);
   });
@@ -2356,8 +2489,8 @@ function songPicker(onPick) {
   };
   const draw = () => {
     $$('#pBanks .chip', m).forEach(b => b.classList.toggle('on', b.dataset.b === bank));
-    const raw = $('#pq', m).value, q = raw.toLowerCase().trim(), msg = [];
-    let list;
+    const raw = $('#pq', m).value, q = fold(raw).trim(), msg = [];
+    let list, more = 0;
     pending = [];
     if (NUMS.test(raw)) { // een of meer nummers: die meteen aanvinken
       const ts = [...new Set(tokens(raw))], amb = [], none = [];
@@ -2372,17 +2505,19 @@ function songPicker(onPick) {
           none.push(t + (elders.length ? ` (staat wel in ${elders.join(' en ')})` : ''));
         }
       }
-      if (ts.length === 1) sortedSongs(S.songs.filter(x => inBank(x, bank) && !list.includes(x) && (x.title + ' ' + x.number).toLowerCase().includes(q))).slice(0, 50).forEach(x => list.push(x));
+      if (ts.length === 1) sortedSongs(S.songs.filter(x => inBank(x, bank) && !list.includes(x) && fold(x.title + ' ' + x.number).includes(q))).slice(0, 50).forEach(x => list.push(x));
       if (amb.length) msg.push(`<b>${amb.join(', ')}</b>: meerdere versies, vink zelf aan welke je wilt.`);
       if (none.length) msg.push(`Niet gevonden${bank === 'alle' ? '' : ' in ' + BANKS[bank]}: ${none.join(', ')}`);
       if (pending.length && (amb.length || none.length || ts.length > 1)) msg.push('Druk op Enter om deze vast te zetten en verder te zoeken.');
     } else {
-      list = sortedSongs(S.songs.filter(x => inBank(x, bank) && (!q || (x.title + ' ' + x.number + ' ' + x.artist).toLowerCase().includes(q)))).slice(0, 200);
+      list = sortedSongs(S.songs.filter(x => inBank(x, bank) && (!q || fold(x.title + ' ' + x.number + ' ' + x.artist).includes(q))));
+      more = list.length - 200; list = list.slice(0, 200);
     }
     $('#pMsg', m).hidden = !msg.length; $('#pMsg', m).innerHTML = msg.join('<br>');
     const on = all();
     $('#plist', m).innerHTML = list.map(x => `<label class="pick"><input type="checkbox" value="${x.id}" ${on.includes(x.id) ? 'checked' : ''}><span class="num ${x.number ? '' : 'empty'}">${esc(x.number)}</span><span class="pt">${esc(x.title)}</span><span class="tag">${tagOf(x)}</span></label>`).join('')
       || `<div class="empty-state">Geen liederen gevonden${bank === 'alle' ? '' : ' in ' + BANKS[bank]}</div>`;
+    if (more > 0) $('#plist', m).insertAdjacentHTML('beforeend', `<div class="empty-state">Nog ${more} ${more === 1 ? 'lied' : 'liederen'}. Zoek op titel of nummer.</div>`);
     $$('#plist input[type=checkbox]', m).forEach(c => c.onchange = () => {
       commit(); const id = c.value;
       if (c.checked) { off.delete(id); if (!chosen.includes(id)) chosen.push(id); }
@@ -2399,7 +2534,7 @@ function songPicker(onPick) {
   };
   $('#pq', m).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); commit(); $('#pq', m).value = ''; wasNums = false; draw(); } };
   $$('#pBanks .chip', m).forEach(b => b.onclick = () => { bank = b.dataset.b; localStorage.setItem('liedboek-kiesbank', bank); draw(); });
-  draw(); setTimeout(() => $('#pq', m).focus(), 50);
+  draw(); setTimeout(() => $('#pq', m)?.focus(), 50);
   $('#pOk', m).onclick = () => { const ids = all(); closeModal(); onPick(ids); };
 }
 
@@ -2408,18 +2543,24 @@ function songPicker(onPick) {
    ========================================================= */
 const VIEWS = {};
 let cleanup = [];
+// Terug uit een lied: de lijst staat weer op de plek waar je was
+const PARENTS = { song: ['songs', 'playlist'], play: ['playlist'], edit: ['songs', 'playlist'], split: ['songs'], playlist: ['playlists'], note: ['notes'] };
+const scrollAt = {}; let shownHash = '';
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 function route() {
   flushPending();
+  const hash = location.hash.slice(2) || 'songs', fromView = shownHash.split('/')[0]; scrollAt[shownHash] = window.scrollY; shownHash = hash;
   cleanup.forEach(f => { try { f(); } catch { } }); cleanup = [];
-  closeModal();
-  const [view, ...args] = (location.hash.slice(2) || 'songs').split('/');
+  if (!$('#modalBg')?.dataset.busy) closeModal(); // toevoegen of terugzetten loopt door: laat dat zien
+  const [view, ...args] = hash.split('/');
   const fn = VIEWS[view] || VIEWS.songs;
   document.body.classList.toggle('full', ['song', 'play', 'edit', 'split'].includes(view));
   const tab = { playlist: 'playlists', note: 'notes', notefile: 'notes', handleiding: 'notes', chords: 'more', inbox: 'songs', split: 'songs', dubbel: 'more' }[view] || view;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
   window.scrollTo(0, 0);
   let a; try { a = args.map(decodeURIComponent); } catch { a = args; }
-  try { Promise.resolve(fn(...a)).catch(e => viewError(e, view)); } catch (e) { viewError(e, view); }
+  try { Promise.resolve(fn(...a)).catch(e => viewError(e, view)); } catch (e) { return viewError(e, view); }
+  if (PARENTS[fromView]?.includes(view) && scrollAt[hash]) window.scrollTo(0, scrollAt[hash]);
 }
 // Dit scherm lukte niet: zeg dat rustig en bied een weg terug. De gegevens zelf zijn niet aangeraakt.
 function viewError(e, view) {
@@ -2454,6 +2595,7 @@ function sortedSongs(list) {
 function swipeList(list, onDelete, after) {
   const OPEN = 112;
   let openRow = null, sw = null, justSwiped = false;
+  const DEL = `<button class="swdel" tabindex="-1">${ico('trash', 20)}<br>Verwijderen</button>`; // komt pas in de rij als je veegt
   const setX = (el, x, anim) => { const r = el.querySelector('.row'); r.style.transition = anim ? '' : 'none'; r.style.transform = x ? `translateX(${x}px)` : ''; };
   const shut = el => { setX(el, 0, true); setTimeout(() => { if (openRow !== el && !(sw && sw.el === el)) el.classList.remove('sw'); }, 230); };
   const closeOpen = () => { if (openRow) { const el = openRow; openRow = null; shut(el); } };
@@ -2468,6 +2610,7 @@ function swipeList(list, onDelete, after) {
     if (!sw.dir) {
       if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) {
         sw.dir = 1; if (openRow && openRow !== sw.el) closeOpen();
+        if (!sw.el.querySelector('.swdel')) sw.el.insertAdjacentHTML('afterbegin', DEL);
         sw.el.classList.add('sw'); try { sw.el.setPointerCapture(e.pointerId); } catch { }
       } else { if (Math.abs(dy) > 10) sw = null; return; }
     }
@@ -2511,13 +2654,13 @@ VIEWS.songs = () => {
   let swipe = null;
   const draw = () => {
     swipe?.reset();
-    const q = ui.q.toLowerCase().trim();
+    const q = fold(ui.q).trim();
     if (ui.filter === 'lists') { $('#list').innerHTML = playlistsHtml(q); return; }
     const f = ui.filter;
     let list = S.songs.filter(s => inBank(s, f));
-    if (q) list = list.filter(s => (s.title + ' ' + s.artist + ' ' + s.number + ' ' + s.tags + ' ' + s.content + ' ' + (s.notes || '')).toLowerCase().includes(q));
+    if (q) list = list.filter(s => songFold(s).includes(q));
     list = sortedSongs(list);
-    $('#list').innerHTML = list.map(s => `<div class="swipe" data-id="${s.id}"><button class="swdel" tabindex="-1">${ico('trash', 20)}<br>Verwijderen</button><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${esc(s.number)}</span>
+    $('#list').innerHTML = list.map(s => `<div class="swipe" data-id="${s.id}"><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${esc(s.number)}</span>
       <div class="main"><div class="t">${esc(s.title || '(zonder titel)')}</div><div class="s">${esc([s.artist, songKey(s) && 'Toon ' + songKey(s), s.tempo && '♩ ' + s.tempo, s.tags].filter(Boolean).join(' · ') || '\u00a0')}</div></div>
       ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${s.pdfId ? `<span class="tag">${ATTACH_LABEL[attachKind(s)].toUpperCase()}${s.pages ? ' · P. ' + pagesText(s.pages) : ''}</span>` : ''}${s.content ? '<span class="tag">♪</span>' : ''}</a></div>`).join('')
       || `<div class="empty-state">${q ? 'Niets gevonden.' + ((S.settings.hideMaps || []).length ? '<br><small>Sommige mappen staan uit. Dat pas je aan bij <b>Meer → Mappen op het beginscherm</b>.</small>' : '') : f === 'afspraken' ? 'Nog geen muzikale afspraken.<br>Tik bovenin op <b>＋</b> om een PDF, foto of tekst toe te voegen.' : S.songs.length ? 'Hier staat nog niets.' : 'Nog geen liederen.<br>Tik bovenin op <b>＋</b> om te beginnen.'}</div>`;
@@ -2693,7 +2836,7 @@ VIEWS.split = async id => {
       const ms = [...new Set(parts.map(mapOf))];
       ui.sort = 'recent'; ui.q = ''; ui.filter = ms.length === 1 ? ms[0] : 'alle'; go('#/songs');
     } catch (e) { console.warn(e); closeModal(); toast('Opknippen lukte niet: ' + e.message, 4000); }
-    finally { wakeLock?.release?.(); wakeLock = null; }
+    finally { letSleep(); }
   };
   $('#spGo').onclick = $('#spGo2').onclick = doSplit;
 
@@ -2718,11 +2861,25 @@ VIEWS.split = async id => {
 /* ---------- Lied bekijken / spelen ---------- */
 VIEWS.song = id => openViewer({ songId: id });
 VIEWS.play = (pid, i) => openViewer({ pid, index: +i || 0 });
-let wakeLock = null;
-async function keepAwake() { try { if (wakeLock && !wakeLock.released) return; wakeLock = await navigator.wakeLock?.request('screen'); } catch { } }
+let wakeLock = null, wakeTurn = 0;
+async function keepAwake() {
+  if (wakeLock && !wakeLock.released) return;
+  const my = ++wakeTurn;
+  try { const l = await navigator.wakeLock?.request('screen'); if (my === wakeTurn) wakeLock = l; else l?.release?.(); } catch { } // intussen al weg van dit scherm: meteen loslaten
+}
+function letSleep() { wakeTurn++; wakeLock?.release?.(); wakeLock = null; }
+// Tijdens het spelen: scherm aan houden, ook weer na even naar een andere app (dan laat Android het scherm-aan los)
+function stayAwake() {
+  keepAwake();
+  const onVis = () => { if (document.visibilityState === 'visible') keepAwake(); };
+  const evs = ['visibilitychange', 'pointerdown', 'keydown']; // ook bij een tik of het pedaal: soms laat het apparaat het onderweg los
+  evs.forEach(n => document.addEventListener(n, onVis));
+  cleanup.push(() => { evs.forEach(n => document.removeEventListener(n, onVis)); letSleep(); });
+}
+const CAN_FULL = !!document.documentElement.requestFullscreen; // een iPhone kan dit niet: dan ook geen knop
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen?.();
-  else document.documentElement.requestFullscreen?.().catch(() => toast('Volledig scherm wordt hier niet ondersteund'));
+  else document.documentElement.requestFullscreen().catch(() => toast('Volledig scherm wordt hier niet ondersteund'));
 }
 // Tekst uit een PDF met akkoorden, voor de zangersweergave. Wordt niet opgeslagen, alleen onthouden zolang de app open is.
 const LYR = new Map();
@@ -2742,6 +2899,7 @@ function openViewer(ctx) {
     if (item.type === 'note') return showNoteItem(pl, ctx.index);
     song = songById(item.songId);
   } else song = songById(ctx.songId);
+  if (!song && pl) return showNoteItem(pl, ctx.index); // in een playlist moet je altijd door kunnen
   if (!song) { app.innerHTML = `<header class="top"><a class="icon plain" href="#/songs" aria-label="Terug">${ico('back')}</a><h1>Niet gevonden</h1></header><div class="empty-state">Dit lied bestaat niet meer.</div>`; return; }
 
   const hasText = !!(song.content || '').trim();
@@ -2756,11 +2914,7 @@ function openViewer(ctx) {
   vs.lyrWait = zang && !hasText && !!song.pdfId && attachKind(song) === 'pdf';
   const back = pl ? `#/playlist/${pl.id}` : '#/songs';
   let alive = true; cleanup.push(() => { alive = false; });
-  // Scherm aan houden, ook weer na even naar een andere app (dan laat Android het scherm-aan los)
-  keepAwake();
-  const onVis = () => { if (document.visibilityState === 'visible') keepAwake(); };
-  document.addEventListener('visibilitychange', onVis);
-  cleanup.push(() => { document.removeEventListener('visibilitychange', onVis); wakeLock?.release?.(); wakeLock = null; });
+  stayAwake();
   const afsTempo = () => item?.afspraak?.bpm || 0; // in een playlist: het afgesproken tempo
   if (Metro.el) Metro.forSong(song, afsTempo());
   cleanup.push(() => { if (Metro.song === song) { Metro.song = null; Metro.update(); } });
@@ -2801,7 +2955,7 @@ function openViewer(ctx) {
       ${(hasText || lyr) && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
       ${mapOf(song) === 'afspraken' ? `<div class="grp"><button id="mkPl" title="Maak een playlist van de liederen in deze liturgie">${ico('list', 20)} Playlist maken</button></div><div class="grp"><button id="afsDoc" title="De afspraken per lied koppelen aan een playlist">📅 Afspraken koppelen</button></div>` : ''}
       ${mapOf(song) === 'afspraken' && !pl ? `<div class="grp"><button id="delDoc" class="del" title="Deze afspraak verwijderen">${ico('trash', 20)} Verwijderen</button></div>` : ''}
-      <div class="grp"><button id="fs" title="Volledig scherm" aria-label="Volledig scherm">${ico('expand')}</button></div>
+      ${CAN_FULL ? `<div class="grp"><button id="fs" title="Volledig scherm" aria-label="Volledig scherm">${ico('expand')}</button></div>` : ''}
       ${vs.steps && akk ? `<div class="grp"><button id="keep" title="Deze toonsoort vast opslaan" style="font-size:14px">💾 ${pl ? 'Bewaard in playlist' : 'Opslaan in ' + esc(sound || 'deze toon')}</button></div>` : ''}
       ${shape && akk ? `<span class="muted" style="font-size:13px">grepen in ${esc(shape)}</span>` : ''}</div>
       ${vs.drawing ? inkBarHtml() : ''}`;
@@ -2829,7 +2983,13 @@ function openViewer(ctx) {
       song.content = transposeText(song.content, vs.steps, useFlat(target, song.content));
       if (song.key) song.key = target;
       song.textFromPdf = false; // de tekst staat nu in een andere toon dan de PDF, dus voortaan de tekst tonen
-      await saveSong(song); toast('Opgeslagen in ' + (target || 'nieuwe toon') + ' ✔');
+      await saveSong(song);
+      // Een playlist met een eigen toon voor dit lied houdt die toon
+      for (const p of S.playlists) {
+        const own = p.items.filter(i => i.songId === song.id && i.transpose); if (!own.length) continue;
+        own.forEach(i => { i.transpose = ((i.transpose - vs.steps + 6) % 12 + 12) % 12 - 6; }); await savePlaylist(p);
+      }
+      toast('Opgeslagen in ' + (target || 'nieuwe toon') + ' ✔');
       route(); // opnieuw openen via route(), zodat de oude toetsen- en scherm-aan-afhandeling eerst wordt opgeruimd
     });
     if (vs.drawing) bindInkBar($('#vbar'), () => ink, drawBar);
@@ -2893,15 +3053,30 @@ function openViewer(ctx) {
     pv.onclick = () => goto(-1); nx.onclick = () => goto(1);
   }
   // Bladerpedaal en toetsen (Page Down/Up, pijltjes, spatie). In een tekstveld of venster doen ze hun gewone werk.
-  const onKey = pedalHandler(pl ? goto : null);
+  // Waar het lied (met wat je erop schreef) ophoudt: de lege ruimte eronder telt niet mee
+  const songEnd = () => {
+    const el = $('#pages') || $('#sheet'); if (!el) return Infinity;
+    const r = el.getBoundingClientRect(), pad = el.id === 'sheet' ? parseFloat(getComputedStyle(el).paddingBottom) || 0 : 0;
+    return Math.max(r.bottom - pad, r.top + (ink?.bottom() || 0));
+  };
+  const onKey = pedalHandler(pl ? goto : null, songEnd);
   document.addEventListener('keydown', onKey); cleanup.push(() => document.removeEventListener('keydown', onKey));
-  if (pl) {
-    let sx = 0, sy = 0;
-    const ts = e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; };
-    const te = e => { if (vs.drawing) return; const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; if (Math.abs(dx) > 90 && Math.abs(dy) < 60) goto(dx < 0 ? 1 : -1); };
-    document.addEventListener('touchstart', ts, { passive: true }); document.addEventListener('touchend', te);
-    cleanup.push(() => { document.removeEventListener('touchstart', ts); document.removeEventListener('touchend', te); });
-  }
+  if (pl) swipeTurn(goto, () => vs.drawing);
+}
+// Opzij vegen om te bladeren. Niet in een venster, op de metronoom of de knoppenbalk, en niet bij in- en uitzoomen.
+function swipeTurn(goto, off = () => false) {
+  let at = null;
+  const ts = e => {
+    const zoomed = (window.visualViewport?.scale || 1) > 1.05;
+    at = e.touches.length === 1 && !off() && !zoomed && !$('#modalBg') && !e.target.closest?.('.modal-bg,.metro,.vbar,input,textarea,select') ? e.touches[0] : null;
+  };
+  const te = e => {
+    if (!at || off()) return;
+    const dx = e.changedTouches[0].clientX - at.clientX, dy = e.changedTouches[0].clientY - at.clientY; at = null;
+    if (Math.abs(dx) > 90 && Math.abs(dy) < 60) goto(dx < 0 ? 1 : -1);
+  };
+  document.addEventListener('touchstart', ts, { passive: true }); document.addEventListener('touchend', te);
+  cleanup.push(() => { document.removeEventListener('touchstart', ts); document.removeEventListener('touchend', te); });
 }
 /* ---------- Bladerpedaal (Bluetooth) ----------
    Een pedaal werkt als een toetsenbord: het stuurt Page Down/Up, pijltjes, spatie of Enter.
@@ -2911,32 +3086,42 @@ const PEDAL_PREV = ['PageUp', 'ArrowUp', 'ArrowLeft', 'MediaTrackPrevious'];
 const pedalDir = e => PEDAL_NEXT.includes(e.key) ? 1 : PEDAL_PREV.includes(e.key) ? -1 : 0;
 const typingIn = el => !!el?.closest?.('textarea,select,[contenteditable="true"]') || (el?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(el.type));
 // goto(±1) gaat naar het volgende/vorige onderdeel van de playlist (of null buiten een playlist)
-function pedalHandler(goto) {
+// end() geeft de onderkant van het lied op het scherm
+function pedalHandler(goto, end = () => Infinity) {
+  const step = d => {
+    const foot = $('.playfoot')?.offsetHeight || 0;
+    const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4 || end() <= window.innerHeight - foot + 2;
+    const atTop = window.scrollY <= 2;
+    if (S.settings.pedalMode === 'song' && goto) return goto(d);
+    const load = d > 0 && $('#pages[data-load]'); // de PDF wordt nog geopend: even wachten, anders slaan we de rest van het blad over
+    if (load) {
+      if (!load.dataset.next) load.addEventListener('laid', () => { if (load.isConnected) step(1); }, { once: true });
+      load.dataset.next = '1'; return;
+    }
+    if (d > 0 ? atBottom : atTop) { if (goto) goto(d); else if (d > 0) toast('Einde van het lied'); }
+    else window.scrollBy({ top: d * window.innerHeight * 0.85, behavior: REDUCED() ? 'auto' : 'smooth' });
+  };
   return e => {
     if (!S.settings.pedal) return;
     const d = pedalDir(e);
-    if (!d || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target) || $('#modalBg')) return;
+    if (!d || e.ctrlKey || e.metaKey || e.altKey || (typingIn(e.target) && !(ANDROID && e.target.tagName === 'SELECT')) || $('#modalBg')) return; // na de keuzelijst voor capo of maat moet het pedaal gewoon bladeren
     e.preventDefault();
     // focus van een knop halen, anders 'drukt' de spatie of Enter van het pedaal die knop nog eens in
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-    if (e.repeat) return; // pedaal ingedrukt houden: niet doorrazen
-    const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-    const atTop = window.scrollY <= 2;
-    const turn = () => window.scrollBy({ top: d * window.innerHeight * 0.85, behavior: REDUCED() ? 'auto' : 'smooth' });
-    if (S.settings.pedalMode === 'song' && goto) return goto(d);
-    if (d > 0 ? atBottom : atTop) { if (goto) goto(d); else if (d > 0) toast('Einde van het lied'); }
-    else turn();
+    if (!e.repeat) step(d); // pedaal ingedrukt houden: niet doorrazen
   };
 }
 function showNoteItem(pl, index) {
-  const it = pl.items[index];
-  app.innerHTML = `<header class="top"><a class="icon plain" href="#/playlist/${pl.id}" aria-label="Terug">${ico('back')}</a><h1>Notitie<small>${esc(pl.name)} · ${esc(niceDate(pl.date))}</small></h1></header>
-    ${it.afspraak ? `<div class="postwrap">${afsBlockHtml(it.afspraak)}</div>` : ''}<div class="notepage">${esc(it.text || '')}</div><div style="height:70px"></div>
+  const it = pl.items[index], gone = it.type !== 'note'; // gone: een lied dat er niet meer is
+  app.innerHTML = `<header class="top"><a class="icon plain" href="#/playlist/${pl.id}" aria-label="Terug">${ico('back')}</a><h1>${gone ? 'Niet gevonden' : 'Notitie'}<small>${esc(pl.name)} · ${esc(niceDate(pl.date))}</small></h1></header>
+    ${it.afspraak ? `<div class="postwrap">${afsBlockHtml(it.afspraak)}</div>` : ''}<div class="notepage">${gone ? 'Dit lied bestaat niet meer.' : esc(it.text || '')}</div><div style="height:70px"></div>
     <div class="playfoot"><button id="prev" ${index === 0 ? 'disabled' : ''}>◀ Vorige</button><span class="pos">${index + 1} / ${pl.items.length}</span><button id="next" ${index >= pl.items.length - 1 ? 'disabled' : ''}>Volgende ▶</button></div>`;
   bindAfsBlock(app, pl, index);
   $('#prev').onclick = () => go(`#/play/${pl.id}/${index - 1}`);
   $('#next').onclick = () => go(`#/play/${pl.id}/${index + 1}`);
-  const onKey = pedalHandler(d => (d > 0 ? $('#next') : $('#prev'))?.click());
+  const goto = d => (d > 0 ? $('#next') : $('#prev'))?.click(); // aan het begin en eind doet de knop niets
+  stayAwake(); swipeTurn(goto);
+  const onKey = pedalHandler(goto, () => $('.notepage')?.getBoundingClientRect().bottom ?? Infinity);
   document.addEventListener('keydown', onKey); cleanup.push(() => document.removeEventListener('keydown', onKey));
 }
 
@@ -3009,14 +3194,15 @@ Opmerking: {c: 2x spelen}</div>
   $('#pdfAdd').onclick = async () => {
     const [f] = await pickFiles('', false); if (!f) return;
     const kind = fileKind(f); if (kind !== 'pdf' && kind !== 'image') return toast('Kies een PDF of een foto');
-    read(); await releaseFile(song); delete song.pages;
-    const { id: fid, data } = await storeFile(f); song.pdfId = fid; song.fileType = f.type || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg'); delete song.srcHashes;
+    const { id: fid, data } = await storeFile(f), old = song.pdfId; // eerst het nieuwe bewaren, dan pas het oude weg
+    read(); delete song.pages; song.pdfId = fid; song.fileType = f.type || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg'); delete song.srcHashes;
     if (song.ink) song.ink.pdf = [];
     if (!song.title || song.title === 'Zonder titel') { const m = parseFileName(f.name); song.title = m.title; song.number = song.number || m.number; }
+    await saveSong(song); if (old) await releaseFile({ id: song.id, pdfId: old });
     if (kind === 'pdf' && !song.content.trim() && await confirmBox('Tekst ophalen?', 'Wil je proberen de akkoorden als tekst uit deze PDF te halen, zodat je kunt transponeren?', 'Ja', 'Nee')) {
-      try { song.content = await pdfSongText(song, data); } catch (e) { toast('Lukte niet: ' + e.message); }
+      try { song.content = await pdfSongText(song, data); await saveSong(song); } catch (e) { toast('Lukte niet: ' + e.message); }
     }
-    await saveSong(song); VIEWS.edit(song.id);
+    if (location.hash.startsWith('#/edit/')) VIEWS.edit(song.id);
   };
   const pt = $('#pdfText'); if (pt) pt.onclick = async () => {
     if ($('#e_content').value.trim() && !await confirmBox('Tekst vervangen?', 'De huidige tekst wordt vervangen door de tekst uit de PDF.', 'Vervangen')) return;
@@ -3025,7 +3211,7 @@ Opmerking: {c: 2x spelen}</div>
   };
   const pd = $('#pdfDel'); if (pd) pd.onclick = async () => {
     if (!await confirmBox('Bestand verwijderen?', 'De PDF of foto wordt van dit lied verwijderd. De tekst blijft staan.', 'Verwijderen')) return;
-    read(); await releaseFile(song); song.pdfId = null; song.fileType = ''; song.srcHashes = []; song.textFromPdf = false; delete song.pages; if (song.ink) song.ink.pdf = []; await saveSong(song); VIEWS.edit(song.id);
+    const old = song.pdfId; read(); song.pdfId = null; song.fileType = ''; song.srcHashes = []; song.textFromPdf = false; delete song.pages; if (song.ink) song.ink.pdf = []; await saveSong(song); await releaseFile({ id: song.id, pdfId: old }); VIEWS.edit(song.id);
   };
   const del = $('#del'); if (del) del.onclick = async () => {
     if (!await confirmDeleteSong(song)) return;
@@ -3064,8 +3250,7 @@ async function emptyMap(map) {
       setProg(`${i + 1} van ${list.length}: ${list[i].title || ''}`, i / list.length);
       try { await deleteSong(list[i]); done++; } catch (e) { console.warn(e); fail.push(`${list[i].title || 'Lied'} (${e?.message || 'onbekende fout'})`); }
     }
-  } finally { wakeLock?.release?.(); wakeLock = null; }
-  closeModal();
+  } finally { letSleep(); closeModal(); }
   goThen('#/more', () => modal(`<h2>${fail.length ? 'Niet alles is verwijderd' : 'Klaar ✔'}</h2>
     <p style="margin-top:0"><b>${nLied(done)}</b> verwijderd uit ${BANKS[map]}.${fail.length ? `<br><b>${nLied(fail.length)}</b> ${fail.length === 1 ? 'kon' : 'konden'} niet helemaal worden verwijderd. Probeer het nog een keer.` : ''}</p>
     ${fail.length ? `<p class="muted" style="font-size:13px">${fail.slice(0, 10).map(esc).join('<br>')}${fail.length > 10 ? `<br>en nog ${fail.length - 10}` : ''}</p>` : ''}
@@ -3076,9 +3261,9 @@ async function emptyMap(map) {
 // Overzicht van playlists: komend bovenaan, daarna eerder (ook gebruikt bij Liederen → Playlists)
 function playlistsHtml(q = '') {
   const today = isoDate(new Date());
-  const list = [...S.playlists].filter(p => !q || (p.name + ' ' + niceDate(p.date)).toLowerCase().includes(q)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const list = [...S.playlists].filter(p => !q || fold(p.name + ' ' + niceDate(p.date)).includes(q)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const upcoming = list.filter(p => (p.date || '') >= today).reverse(), past = list.filter(p => (p.date || '') < today);
-  const row = p => `<div class="swipe" data-pl="${p.id}"><button class="swdel" tabindex="-1">${ico('trash', 20)}<br>Verwijderen</button><a class="row" href="#/playlist/${p.id}" draggable="false"><span class="num" style="min-width:58px">${p.date ? new Date(p.date + 'T12:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : '—'}</span>
+  const row = p => `<div class="swipe" data-pl="${p.id}"><a class="row" href="#/playlist/${p.id}" draggable="false"><span class="num" style="min-width:58px">${p.date ? new Date(p.date + 'T12:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : '—'}</span>
     <div class="main"><div class="t">${esc(p.name)}</div><div class="s">${esc(niceDate(p.date))} · ${p.items.filter(i => i.type !== 'note').length} liederen</div></div></a></div>`;
   return `${upcoming.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Komend</h3>${upcoming.map(row).join('')}` : ''}${past.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Eerder</h3>${past.map(row).join('')}` : ''}${list.length ? '' : `<div class="empty-state">${S.playlists.length ? 'Niets gevonden.' : 'Nog geen playlists.<br>Tik bovenin op <b>＋</b> om er een te maken.'}</div>`}`;
 }
@@ -3204,7 +3389,12 @@ VIEWS.playlist = id => {
     }).join('') || '<div class="empty-state">Nog leeg. Voeg liederen toe met <b>＋ Liederen</b>.</div>';
     $('#start').disabled = !pl.items.length;
     $$('[data-open]').forEach(el => el.onclick = () => go(`#/play/${pl.id}/${el.dataset.open}`));
-    $$('[data-rm]').forEach(b => b.onclick = async () => { pl.items.splice(+b.dataset.rm, 1); await savePlaylist(pl); draw(); });
+    $$('[data-rm]').forEach(b => b.onclick = async () => {
+      const it = pl.items[+b.dataset.rm]; if (!it) return;
+      const lost = [it.type === 'note' && (it.text || '').trim() && 'de tekst van deze notitie', it.transpose && 'de gekozen toon', it.afspraak && 'de afspraak'].filter(Boolean);
+      if (lost.length && !await confirmBox('Uit de playlist halen?', `Dan ${lost.length > 1 ? 'zijn' : 'is'} ook ${lost.join(' en ')} weg.`, 'Weghalen')) return;
+      pl.items = pl.items.filter(x => x !== it); await savePlaylist(pl); draw();
+    });
     $$('[data-up]').forEach(b => b.onclick = async () => { const i = +b.dataset.up; if (i > 0) { [pl.items[i - 1], pl.items[i]] = [pl.items[i], pl.items[i - 1]]; await savePlaylist(pl); draw(); } });
     $$('[data-dn]').forEach(b => b.onclick = async () => { const i = +b.dataset.dn; if (i < pl.items.length - 1) { [pl.items[i + 1], pl.items[i]] = [pl.items[i], pl.items[i + 1]]; await savePlaylist(pl); draw(); } });
     $$('[data-edit]').forEach(b => b.onclick = () => noteItemDialog(+b.dataset.edit));
@@ -3235,16 +3425,26 @@ VIEWS.playlist = id => {
 };
 
 /* ---------- Handleiding (vast bovenaan bij Notities; hoort bij de app, dus altijd actueel en op elk apparaat) ---------- */
+// Liedboek als losse app: de uitleg die bij dit apparaat past (Meer en handleiding)
+const SAFARI_FIRST = `Doe dit <b>voordat je liederen toevoegt</b>: de app heeft een eigen opslag, en Safari kan gegevens van een site die je een tijd niet gebruikt wissen. Staan er hier al liederen in? Maak dan eerst een backup en zet die in de app terug.`;
+const PC_BROWSER = '<b>Chrome of Edge:</b> klik rechts in de adresbalk op het installeer-icoontje. In Edge kan het ook met <b>⋯ → Apps → Deze site installeren als een app</b>.';
+const INSTALL = {
+  android: ['Op je tablet of telefoon zetten', ['Open de app in Chrome en kies menu <b>⋮ → App installeren</b> (of <i>Toevoegen aan startscherm</i>).', 'In de app Internet: <b>☰ → Pagina toevoegen aan → Startscherm</b>.', 'Daarna start je Liedboek vanaf je startscherm, zonder adresbalk.']],
+  mac: ['Op je Mac zetten', ['<b>Safari:</b> kies in de menubalk <b>Archief → Voeg toe aan Dock</b>. ' + SAFARI_FIRST, PC_BROWSER, 'Daarna start je Liedboek vanuit je Dock of Programma’s, zonder adresbalk.']],
+  windows: ['Op je computer zetten', [PC_BROWSER, 'Daarna start je Liedboek vanuit het startmenu, zonder adresbalk.']],
+  computer: ['Op je computer zetten', [PC_BROWSER, 'Daarna start je Liedboek als losse app, zonder adresbalk.']],
+};
+INSTALL.ipad = INSTALL.iphone = [`Op je ${DEVICE === 'iphone' ? 'iPhone' : 'iPad'} zetten`, ['Open Liedboek in <b>Safari</b>.', 'Tik op de <b>deelknop</b> (vierkantje met pijl omhoog) en dan op <b>Zet op beginscherm</b>. Zie je dat niet? Tik eerst op <i>Toon meer</i>.', SAFARI_FIRST, 'Daarna start je Liedboek vanaf je beginscherm, zonder adresbalk.']];
+const installList = (style = '') => `<ul style="${style}">${INSTALL[DEVICE][1].map(x => `<li>${x}</li>`).join('')}</ul>`;
+const BACKUP_AT = APPLE_TOUCH ? 'in de app <b>Bestanden</b>, meestal bij <b>Downloads</b>. Vraagt je apparaat waar hij heen moet? Kies <b>Bewaar in Bestanden</b>' : 'in je <b>Downloads</b>';
 const MANUAL = [
   ['👋', 'Zo werkt Liedboek', `<ul>
     <li>Onderin staan vier tabbladen: <b>Liederen</b>, <b>Playlists</b>, <b>Notities</b> en <b>Meer</b>.</li>
     <li>Alles staat <b>op dit apparaat</b>. Je hebt geen account nodig, en de app werkt ook zonder internet.</li>
     <li>Gebruik je meer apparaten (tablet, telefoon, computer)? Zet je muziek over met een backup. Zie <i>Backup</i> hieronder.</li>
-    <li>Nieuwe versie van de app? Sluit hem en open hem opnieuw (op een computer: Cmd+R of F5).</li></ul>`],
-  ['📲', 'Op je tablet of telefoon zetten', `<ul>
-    <li>Open de app in Chrome en kies menu <b>⋮ → App installeren</b> (of <i>Toevoegen aan startscherm</i>).</li>
-    <li>In de app Internet: <b>☰ → Pagina toevoegen aan → Startscherm</b>.</li>
-    <li>Daarna start je Liedboek vanaf je startscherm, zonder adresbalk.</li></ul>`],
+    <li>Nieuwe versie van de app? Sluit hem en open hem opnieuw (op een computer: Cmd+R of F5).</li>
+    <li>Trage wifi? Na een paar tellen opent Liedboek de versie die al op je apparaat staat. Een nieuwe versie zie je dan de volgende keer.</li></ul>`],
+  ['📲', INSTALL[DEVICE][0], installList()],
   ['➕', 'Liederen toevoegen', `<ul>
     <li>Tik bij <b>Liederen</b> op <b>＋</b>, of ga naar <b>Meer → Liederen toevoegen</b>.</li>
     <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip. Uit Google Drive: tik op <b>☰ → Google Drive</b>.</li>
@@ -3266,6 +3466,7 @@ const MANUAL = [
     <li><b>Meer → Map leegmaken</b>: verwijder alle liederen uit één map, ook uit je playlists. De app vraagt het eerst nog een keer. Maak eerst een backup: het kan niet ongedaan worden gemaakt. Andere mappen blijven zoals ze zijn.</li></ul>`],
   ['🔎', 'Liederen vinden', `<ul>
     <li>Zoek op titel, nummer, artiest, label of een stukje tekst.</li>
+    <li>Hoofdletters en accenten maken bij het zoeken niet uit: <i>elan</i> vindt ook <i>Élan</i>.</li>
     <li>Met de knoppen bovenin kies je een map, bijv. <b>Opwekking Akkoorden</b>.</li>
     <li>Sorteren kan op <b>A–Z</b>, <b>Nummer</b> of <b>Recent</b>.</li>
     <li>Wil je sommige mappen niet zien? <b>Meer → Mappen op het beginscherm</b>. Er wordt niets verwijderd.</li>
@@ -3280,7 +3481,7 @@ const MANUAL = [
     <li><b>Grepen-knop</b>: het akkoordenboek. Typ een akkoord, of tik op een akkoord uit dit lied.</li>
     <li><b>Pijl omlaag</b>: automatisch scrollen. Met − en + regel je de snelheid.</li>
     <li><b>Tekst / PDF</b>: wissel tussen de tekst met akkoorden en het originele blad.</li>
-    <li><b>Volledig scherm</b>: de knop met de vier hoekjes.</li>
+    ${CAN_FULL ? '<li><b>Volledig scherm</b>: de knop met de vier hoekjes.</li>' : ''}
     <li>Getransponeerd? Met <b>💾 Opslaan in …</b> bewaar je de nieuwe toonsoort vast.</li>
     <li>Tik op een akkoord in de tekst om te zien hoe je het speelt.</li>
     <li>Rechtsboven: 🗒️ <b>post-it</b> bij het lied, en ✏️ <b>Bewerken</b> (titel, nummer, toonsoort, tempo, maatsoort, labels en map).</li>
@@ -3326,7 +3527,7 @@ const MANUAL = [
     <li><b>Koppelen:</b> zet het pedaal aan en koppel het bij de Bluetooth-instellingen van je tablet of telefoon. Gebruik de stand voor <b>pijltjes</b> of <b>Page Up/Down</b>.</li>
     <li>Bladeren met een pedaal staat al aan. Testen of uitzetten doe je bij <b>Meer → Bladerpedaal</b>.</li>
     <li><b>Rechts</b> = verder, <b>links</b> = terug.</li>
-    <li>Standaard gaat een tik <b>een scherm verder</b>. Ben je onderaan, dan gaat de volgende tik naar het volgende lied in de playlist. Je kunt ook kiezen voor <b>meteen naar het volgende lied</b>.</li>
+    <li>Standaard gaat een tik <b>een scherm verder</b>. Zie je het einde van het lied, dan gaat de volgende tik naar het volgende lied in de playlist. Je kunt ook kiezen voor <b>meteen naar het volgende lied</b>.</li>
     <li>Verdwijnt het schermtoetsenbord zolang het pedaal verbonden is? Tik onderin op het toetsenbord-icoontje om het terug te halen.</li></ul>`],
   ['🎤', 'Zangersweergave', `<ul>
     <li>Zet bij <b>Meer → Weergave en stylus</b> de <b>Zangersweergave</b> aan op de tablet of telefoon van een zanger.</li>
@@ -3334,7 +3535,7 @@ const MANUAL = [
     <li>Met <b>Akk</b> in een lied zie je toch even de akkoorden.</li></ul>`],
   ['💾', 'Backup (belangrijk!)', `<ul>
     <li>Alles staat alleen op dit apparaat. Maak daarom regelmatig een backup: <b>Meer → Backup downloaden</b>.</li>
-    <li>Het bestand heet <b>liedboek-backup-datum.zip</b> en staat in je <b>Downloads</b>. Zet het op Google Drive.</li>
+    <li>Het bestand heet <b>liedboek-backup-datum.zip</b> en staat ${BACKUP_AT}. Zet het op Google Drive.</li>
     <li>Na 2 weken zonder backup herinnert de app je eraan.</li>
     <li><b>Naar een ander apparaat?</b> Maak een backup, open Liedboek op het andere apparaat en kies <b>Meer → Backup terugzetten</b>.</li>
     <li>Terugzetten voegt alleen toe. Wat er al in staat, blijft staan.</li>
@@ -3358,8 +3559,8 @@ VIEWS.handleiding = () => {
 VIEWS.notes = () => {
   app.innerHTML = `<header class="top root"><h1>Notities</h1><button class="icon" id="fab" title="Nieuwe notitie" aria-label="Nieuwe notitie">${ico('plus')}</button></header><div class="toolbar"><input type="search" id="nq" placeholder="Zoek in notities" value="${esc(ui.nq)}"></div><div class="list" id="nlist"></div>`;
   const draw = () => {
-    const q = ui.nq.toLowerCase().trim();
-    const list = S.notes.filter(n => !q || (n.title + ' ' + n.text).toLowerCase().includes(q)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.updated - a.updated);
+    const q = fold(ui.nq).trim();
+    const list = S.notes.filter(n => !q || fold(n.title + ' ' + n.text).includes(q)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.updated - a.updated);
     const man = !q || 'handleiding uitleg help gebruik'.includes(q) ? `<a class="row manrow" href="#/handleiding"><span class="nthumb" aria-hidden="true">📖</span><div class="main"><div class="t">Handleiding</div><div class="s">Zo gebruik je Liedboek, stap voor stap</div></div><span class="tag">Vast</span></a>` : '';
     $('#nlist').innerHTML = man + list.map(n => { const p = S.playlists.find(x => x.id === n.playlistId); return `<a class="row" href="#/note/${n.id}"><div class="main"><div class="t">${esc(n.title || 'Zonder titel')}</div>
       <div class="s">${esc([niceDate(n.date), p && '📋 ' + p.name, (n.text || '').split('\n')[0]].filter(Boolean).join(' · '))}</div></div>${n.files?.length ? `<span class="tag">📎 ${n.files.length}</span>` : ''}${n.ink?.length ? '<span class="tag">✍️</span>' : ''}</a>`; }).join('')
@@ -3537,6 +3738,14 @@ const LIT_LABEL = Object.fromEntries(LIT_BUNDLES.map(b => [b[0], b[1]]));
 // zo kan een lied uit een andere bundel bij jou heten, in de titel of als label (bijv. "JdH 593" bij het toevoegen)
 const LIT_ALIAS = { jdh: ['jdh', 'johannes de heer', 'joh de heer'], ps: ['psalm', 'ps'], gez: ['gezang', 'gez'], lied: ['lied', 'liedboek', 'nlb', 'lvk', 'lb'], hh: ['hemelhoog', 'hh'], elb: ['elb'] };
 const LIT_RE = new RegExp(`(?<![\\p{L}\\d])(${LIT_BUNDLES.map(b => b[2]).join('|')})\\.?\\s*(?:nr\\.?|nummer)?\\s*0*(\\d{1,4})(?!\\d)`, 'giu');
+// Zoeken: hoofdletters, accenten en het soort apostrof maken niet uit ("elan" vindt "Élan")
+const fold = t => { t = String(t || '').toLowerCase(); return /^[\x00-\x7f]*$/.test(t) ? t : t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘`]/g, "'"); };
+const FOLDED = new WeakMap(); // de hele tekst van een lied één keer omzetten en onthouden, tot er iets aan verandert
+function songFold(s) {
+  const f = [s.title, s.artist, s.number, s.tags, s.content, s.notes], c = FOLDED.get(s);
+  if (c && f.every((x, i) => x === c.f[i])) return c.t;
+  const t = fold(f.map(x => x || '').join(' ')); FOLDED.set(s, { f, t }); return t;
+}
 const litNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’‘`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const litBundle = w => LIT_BUNDLES.find(b => new RegExp(`^(?:${b[2]})$`, 'i').test(w))?.[0] || null;
 function litRefs(text) {
@@ -3544,10 +3753,12 @@ function litRefs(text) {
   for (const line of String(text || '').replace(/\r/g, '').split('\n')) {
     const ms = [...line.matchAll(LIT_RE)];
     ms.forEach((m, i) => {
-      const b = litBundle(m[1]); if (!b) return;
+      const b = litBundle(m[1]), nx = ms[i + 1]; if (!b) return;
+      // "Lied 1: Opw 252 …": het eerste is alleen een volgnummer
+      if (/^lied$/i.test(m[1]) && nx && +m[2] <= 30 && /^\s*[:.)–—-]\s*$/.test(line.slice(m.index + m[0].length, nx.index)) && (litBundle(nx[1]) !== 'lied' || line[m.index + m[0].length] === ':')) return;
       let rest = line.slice(m.index + m[0].length, i + 1 < ms.length ? ms[i + 1].index : line.length), verses = '';
       const nums = [String(+m[2])];
-      const vm = rest.match(/^\s*:\s*(\d+(?:\s*(?:[,+&\-–]|en)\s*\d+)*)/); // verzen: "Psalm 42: 1, 3"
+      const vm = rest.match(/^(?:\s*:\s*(?:(?:vers|verzen|vs)\b\.?\s*)?|\s*,?\s*(?:vers|verzen|vs)\b\.?\s*:?\s*)(\d+(?:\s*(?:[,+&\-–]|en|t\/m)\s*\d+)*)/i); // verzen: "Psalm 42: 1, 3" of "Psalm 42 vers 1 en 3"
       if (vm) { verses = vm[1].replace(/\s+/g, ' ').trim(); rest = rest.slice(vm[0].length); }
       else { let lm; while ((lm = rest.match(/^\s*(?:,|&|\+|\/|en\b)\s*0*(\d{1,4})(?!\d)(?!\s*:)/i))) { nums.push(String(+lm[1])); rest = rest.slice(lm[0].length); } } // "Opw 252, 281 en 427"
       // de titel loopt tot de volgende kolom van de tabel (een groot gat)
@@ -3915,12 +4126,18 @@ function afsPick(pl) {
   };
 }
 // Eén afspraak zelf bewerken (bijv. op de oefenavond), of een vorige versie terugzetten
+// Toon zoals je hem typt: "BB" en "am" (toetsenbord met alleen hoofd- of kleine letters) zijn gewoon Bb en Am, "bes" is Bb
+function typedKey(t) {
+  const m = t.match(/^([a-g])(#|♯|b|♭|is|es|s)?\s*(m|min|mineur)?$/i), a = (m?.[2] || '').toLowerCase();
+  if (!m || (a === 's' && !/[ae]/i.test(m[1]))) return '';
+  return m[1].toUpperCase() + (/^(?:#|♯|is)$/.test(a) ? '#' : a ? 'b' : '') + (m[3] ? 'm' : '');
+}
 function afspraakDialog(pl, idx, after) {
   const it = pl.items[idx]; if (!it) return;
   const a = afsFields(it.afspraak) || { text: '', key: '', bpm: 0, form: '', section: '', skip: false }, prev = it.afspraak?.prev || [];
   const s = it.type !== 'note' ? songById(it.songId) : null;
   const m = modal(`<h2>📅 Afspraak</h2><p class="muted" style="margin-top:0">${esc(s ? (s.number ? s.number + ' ' : '') + s.title : (it.text || '').split('\n')[0])}</p>
-    <div class="grid3"><div><label class="f">Toon</label><input type="text" id="afK" value="${esc(a.key)}" placeholder="bijv. C" autocapitalize="characters"></div>
+    <div class="grid3"><div><label class="f">Toon</label><input type="text" id="afK" value="${esc(a.key)}" placeholder="bijv. C" autocapitalize="words"></div>
       <div><label class="f">Tempo (bpm)</label><input type="number" id="afB" value="${a.bpm || ''}" min="30" max="260" inputmode="numeric"></div>
       <div><label class="f">Kopje</label><input type="text" id="afS" value="${esc(a.section)}" placeholder="bijv. Blok 1"></div></div>
     <label class="f">Volgorde</label><input type="text" id="afF" value="${esc(a.form)}" placeholder="bijv. Intro – A – B – A – B – B">
@@ -3930,7 +4147,7 @@ function afspraakDialog(pl, idx, after) {
     <div class="actions">${it.afspraak ? '<button class="btn danger" id="afDel">Weghalen</button>' : ''}<button class="btn sec" data-close>Annuleren</button><button class="btn" id="afOk">Opslaan</button></div>`);
   const done = async () => { await savePlaylist(pl); closeModal(); after?.(); };
   $('#afOk', m).onclick = async () => {
-    const k = $('#afK', m).value.trim(), key = k ? (afsKey('toon ' + k) || k) : '';
+    const k = $('#afK', m).value.trim(), key = k ? (typedKey(k) || afsKey('toon ' + k) || k) : '';
     const fresh = { text: $('#afT', m).value.replace(/\s+$/, ''), key, bpm: Math.max(0, Math.min(260, parseInt($('#afB', m).value) || 0)), form: $('#afF', m).value.trim(), section: $('#afS', m).value.trim(), skip: $('#afX', m).checked };
     if (!fresh.text && !fresh.key && !fresh.bpm && !fresh.form && !fresh.section && !fresh.skip) { delete it.afspraak; return done(); }
     afsApply(it, fresh, 'hand'); await done(); toast('Afspraak bewaard ✔');
@@ -4000,9 +4217,25 @@ function findDuplicates() {
 const dupScore = s => (s.pdfId ? 4 : 0) + (songHasText(s) ? 4 : 0) + (hasInk(s) ? 2 : 0) + (hasPostit(s) ? 2 : 0) + playlistUses(s) * 3 + (s.key ? 1 : 0) + (s.tempo ? 1 : 0);
 const bestKeeper = songs => [...songs].sort((a, b) => dupScore(b) - dupScore(a) || (a.created || 0) - (b.created || 0))[0];
 // Wat het lied dat je houdt nog mist, komt van de andere versies. Geeft het resultaat en een lijstje van wat er overgenomen wordt.
-function mergePlan(keep, others) {
-  const k = setMap(structuredClone(keep), mapOf(keep)), taken = new Set(); // het lied blijft in zijn eigen map
+const inkBottom = strokes => (strokes || []).reduce((a, s) => { for (let i = 1; i < s.p.length; i += 3) a = Math.max(a, s.p[i]); return a; }, 0);
+function addInk(k, kind, strokes) { // strepen erbij, dezelfde streep niet dubbel
+  const a = (k.ink ||= {})[kind] ||= [], have = new Set(a.map(x => JSON.stringify(x)));
+  a.push(...structuredClone((strokes || []).filter(x => !have.has(JSON.stringify(x)))));
+}
+async function sameSheet(a, b) { // precies hetzelfde blad? Dan past het schrijfwerk ook
+  if (!a.pdfId || !b.pdfId || String(a.pages || '') !== String(b.pages || '')) return false;
+  if (a.pdfId === b.pdfId) return true;
+  const [x, y] = await Promise.all([a, b].map(async s => { const f = await DB.get('files', s.pdfId); return f?.data ? sha256(f.data) : ''; }));
+  return !!x && x === y;
+}
+async function mergePlan(keep, others) {
+  const k = setMap(structuredClone(keep), mapOf(keep)), taken = new Set(), lost = []; // het lied blijft in zijn eigen map
   for (const o of others) {
+    const had = { pdf: !!k.pdfId, text: songHasText(k) };
+    if (had.pdf && o.ink?.pdf?.length) { if (await sameSheet(k, o)) { addInk(k, 'pdf', o.ink.pdf); taken.add('wat je erop schreef'); } else lost.push(o); }
+    if (had.text && (o.ink?.text?.length || o.ink?.lyr?.length)) {
+      if ((k.content || '').trim() === (o.content || '').trim()) { addInk(k, 'text', o.ink.text); addInk(k, 'lyr', o.ink.lyr); taken.add('wat je erop schreef'); } else lost.push(o);
+    }
     if (!k.pdfId && o.pdfId) {
       k.pdfId = o.pdfId; k.fileType = o.fileType; if (o.pages) k.pages = o.pages; else delete k.pages;
       (k.ink ||= {}).pdf = structuredClone(o.ink?.pdf || []); taken.add(ATTACH_LABEL[attachKind(o)] || 'bestand');
@@ -4010,7 +4243,10 @@ function mergePlan(keep, others) {
     if (!songHasText(k) && songHasText(o)) { k.content = o.content; k.textFromPdf = !!o.textFromPdf; (k.ink ||= {}).text = structuredClone(o.ink?.text || []); k.ink.lyr = structuredClone(o.ink?.lyr || []); taken.add('tekst met akkoorden'); }
     const on = String(o.notes || '').trim(), kn = String(k.notes || '').trim();
     if (on && !kn.includes(on)) { k.notes = kn ? kn + '\n\n' + on : on; taken.add('post-it'); }
-    if (!k.postitInk?.length && o.postitInk?.length) { k.postitInk = structuredClone(o.postitInk); taken.add('post-it'); }
+    if (o.postitInk?.length && JSON.stringify(o.postitInk) !== JSON.stringify(k.postitInk)) { // geschreven post-its onder elkaar
+      const y = k.postitInk?.length ? inkBottom(k.postitInk) + 0.03 : 0;
+      k.postitInk = [...(k.postitInk || []), ...structuredClone(o.postitInk).map(x => ({ ...x, p: x.p.map((v, i) => i % 3 === 1 ? v + y : v) }))]; taken.add('post-it');
+    }
     for (const [f, label] of [['number', 'nummer'], ['artist', 'artiest'], ['key', 'toonsoort'], ['tempo', 'tempo'], ['time', 'maatsoort']]) if (!k[f] && o[f]) { k[f] = o[f]; taken.add(label); }
     if (!k.capo && o.capo) { k.capo = o.capo; taken.add('capo'); }
     if (!k.onsongId && o.onsongId) k.onsongId = o.onsongId;
@@ -4019,11 +4255,11 @@ function mergePlan(keep, others) {
     k.tags = tags.join(', ');
     k.srcHashes = [...new Set([...(k.srcHashes || []), ...(o.srcHashes || [])])]; // zelfde bestand later nog eens toevoegen = herkend als dubbel
   }
-  return { merged: k, taken: [...taken] };
+  return { merged: k, taken: [...taken], lost: [...new Set(lost)] };
 }
 // Samenvoegen: het lied dat je houdt krijgt wat ontbrak, playlists wijzen ernaar, de andere versies gaan weg
 async function mergeDuplicates(keep, others) {
-  const { merged } = mergePlan(keep, others);
+  const { merged } = await mergePlan(keep, others);
   Object.assign(keep, merged); if (!merged.pages) delete keep.pages; // zelfde object in S.songs houden
   await saveSong(keep);
   const gone = new Set(others.map(o => o.id));
@@ -4042,7 +4278,7 @@ function previewSong(s) {
     ${songHasText(s) ? `<div class="preview" style="margin-top:8px"><div class="sheet">${renderSong(s.content)}</div></div>` : ''}
     ${!s.pdfId && !songHasText(s) ? '<p class="muted">Dit lied heeft geen bestand en geen tekst.</p>' : ''}
     <div class="actions"><button class="btn" data-close>Sluiten</button></div>`);
-  if (s.pdfId) renderAttachment($('#pvFile', m), s.pdfId, null, s.pages);
+  if (s.pdfId) { const done = []; m._gone = () => done.forEach(f => f()); renderAttachment($('#pvFile', m), s.pdfId, done, s.pages); }
 }
 VIEWS.dubbel = async () => {
   app.innerHTML = `<header class="top"><a class="icon plain" href="#/more" aria-label="Terug">${ico('back')}</a><h1>Dubbele liederen<small>Jij kiest wat je houdt, er gebeurt niets vanzelf</small></h1></header>
@@ -4086,9 +4322,11 @@ VIEWS.dubbel = async () => {
   const mergeGroup = async (g, c, ask) => {
     const keep = songById(c.keep), others = g.songs.filter(s => s.id !== c.keep && !c.skip.has(s.id));
     if (!keep || !others.length) return false;
+    const { taken, lost } = await mergePlan(keep, others);
+    if (!ask && lost.length) return false; // er zou schrijfwerk verloren gaan: dat kies je zelf
     if (ask) {
-      const { taken } = mergePlan(keep, others), pls = others.some(o => playlistUses(o));
-      if (!await confirmBox('Samenvoegen?', `“${keep.title}” blijft staan. ${others.length === 1 ? 'Het andere lied wordt' : `De ${others.length} andere liederen worden`} erin samengevoegd en verwijderd.${taken.length ? ' Overgenomen: ' + taken.join(', ') + '.' : ''}${pls ? ' Playlists wijzen voortaan naar het lied dat je houdt.' : ''} Dit kan niet ongedaan worden gemaakt.`, 'Samenvoegen')) return false;
+      const pls = others.some(o => playlistUses(o));
+      if (!await confirmBox('Samenvoegen?', `“${keep.title}” blijft staan. ${others.length === 1 ? 'Het andere lied wordt' : `De ${others.length} andere liederen worden`} erin samengevoegd en verwijderd.${taken.length ? ' Overgenomen: ' + taken.join(', ') + '.' : ''}${pls ? ' Playlists wijzen voortaan naar het lied dat je houdt.' : ''}${lost.length ? ' Let op: wat je op ' + (lost.length === 1 ? 'de andere versie' : 'de andere versies') + ' schreef, past niet op dit lied en gaat verloren.' : ''} Dit kan niet ongedaan worden gemaakt.`, 'Samenvoegen')) return false;
     }
     await mergeDuplicates(keep, others);
     const rest = g.songs.filter(s => c.skip.has(s.id) && songById(s.id));
@@ -4103,7 +4341,8 @@ VIEWS.dubbel = async () => {
       if (!await confirmBox('Alles met hetzelfde bestand samenvoegen?', `${list.length} groepen hebben precies hetzelfde bestand. In elke groep blijft het lied met ✔ staan; de andere worden erin samengevoegd en verwijderd. Playlists wijzen voortaan naar het lied dat je houdt. Dit kan niet ongedaan worden gemaakt.`, 'Samenvoegen')) return;
       const setProg = progModal('Samenvoegen…'); let n = 0;
       try { for (const g of list) { setProg(`${n + 1} van ${list.length}`, n / list.length); if (await mergeGroup(g, st.get(g.key), false)) n++; } } finally { closeModal(); }
-      toast(`${n} ${n === 1 ? 'groep' : 'groepen'} samengevoegd ✔`); return draw();
+      const left = list.length - n; // hier zou schrijfwerk verloren gaan
+      toast(`${n} ${n === 1 ? 'groep' : 'groepen'} samengevoegd ✔${left ? ` ${left} niet, want daar staat schrijfwerk op dat niet past. Bekijk die zelf.` : ''}`, left ? 6000 : 2400); return draw();
     }
     const b = e.target.closest('[data-act]'), cardEl = b?.closest('[data-group]'); if (!cardEl) return;
     const g = findDuplicates().find(x => x.key === cardEl.dataset.group), c = g && st.get(g.key); if (!c) return draw();
@@ -4162,7 +4401,7 @@ function progModal(title) {
   const m = modal(`<h2>${esc(title)}</h2><p id="prog" class="muted" style="margin-top:0;word-break:break-word"></p>
     <div class="progbar"><i id="progBar"></i></div>
     <p class="muted" style="font-size:13px">Laat Liedboek open en het scherm aan tot dit klaar is.</p>`);
-  m.dataset.lock = '1'; // niet per ongeluk wegtikken
+  m.dataset.lock = m.dataset.busy = '1'; // niet per ongeluk wegtikken
   return (t, frac) => { const p = $('#prog'); if (p) p.textContent = t; const b = $('#progBar'); if (b && frac !== undefined) b.style.width = Math.round(frac * 100) + '%'; };
 }
 async function buildBackup(setProg = () => { }) {
@@ -4181,13 +4420,13 @@ async function exportBackup() {
   await keepAwake();
   try { blob = await buildBackup(setProg); }
   catch (e) { console.warn(e); closeModal(); return toast('Backup lukte niet: ' + e.message, 4000); }
-  finally { wakeLock?.release?.(); wakeLock = null; }
+  finally { letSleep(); }
   closeModal();
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `liedboek-backup-${isoDate(new Date())}.zip`; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 600000);
   try { localStorage.setItem('liedboek-lastbackup', Date.now()); } catch { }
   askPersist();
-  toast(`Backup gemaakt (${Math.max(1, Math.round(blob.size / 1048576))} MB) – hij staat in je Downloads ✔`, 4000);
+  toast(`Backup gemaakt (${Math.max(1, Math.round(blob.size / 1048576))} MB) – ${APPLE_TOUCH ? 'kijk in de app Bestanden bij Downloads, of kies Bewaar in Bestanden' : 'hij staat in je Downloads'} ✔`, APPLE_TOUCH ? 6000 : 4000);
 }
 async function importBackupFile(f) {
   if (fileKind(f) === 'zip') {
@@ -4218,14 +4457,15 @@ async function restoreData(d, readFile) {
   const newer = (a, b) => (a.updated || a.created || 0) > (b.updated || b.created || 0);
   const put = async (store, arr, x) => { if (!okRec(x)) return; NORM[store](x); await DB.put(store, x); const i = arr.findIndex(y => y.id === x.id); i < 0 ? arr.push(x) : (arr[i] = x); };
   try {
-    const hashes = await hashIndex(setProg);
+    // alleen vergelijken met wat er al stond: twee liederen met hetzelfde bestand in de backup zijn bewust twee liederen
+    const hashes = await hashIndex(setProg), had = new Set(S.songs.map(x => x.id));
     for (let i = 0; i < songs.length; i++) {
       const s = songs[i]; setProg(`${i + 1} van ${songs.length}: ${s.title || ''}`, i / songs.length);
       try {
         const same = songById(s.id);
         if (same) { idMap[s.id] = s.id; if (!newer(s, same)) { R.dup++; continue; } }
         else {
-          const ex = (s.onsongId && S.songs.find(x => x.onsongId === s.onsongId)) || (s.srcHashes || []).map(h => hashes.get(h)).find(Boolean);
+          const ex = (s.onsongId && S.songs.find(x => had.has(x.id) && x.onsongId === s.onsongId)) || (s.srcHashes || []).map(h => hashes.get(h)).find(Boolean);
           if (ex) { idMap[s.id] = ex.id; R.dup++; continue; }
         }
         if (s.pdfId) {
@@ -4234,8 +4474,9 @@ async function restoreData(d, readFile) {
           else if (!await DB.tx('files', 'readonly', st => st.getKey(s.pdfId))) { s.pdfId = null; s.fileType = ''; }
         }
         await put('songs', S.songs, s); idMap[s.id] = s.id; R.songs++;
-        for (const h of s.srcHashes || []) hashes.set(h, s);
-      } catch (e) { console.warn(e); R.fail.push((s.title || 'Lied') + ' (' + e.message + ')'); }
+      } catch (e) {
+        console.warn(e); idMap[s.id] ||= s.id; // de playlist houdt zijn plek: nog eens terugzetten vult het lied aan
+        R.fail.push((s.title || 'Lied') + ' (' + e.message + ')'); }
     }
     for (const p of lists) {
       const same = S.playlists.find(x => x.id === p.id);
@@ -4256,8 +4497,8 @@ async function restoreData(d, readFile) {
         await put('notes', S.notes, x); R.notes++;
       } catch (e) { console.warn(e); R.fail.push((x.title || 'Notitie') + ' (' + e.message + ')'); }
     }
-  } finally { wakeLock?.release?.(); wakeLock = null; }
-  await loadAll(); closeModal();
+    await loadAll();
+  } finally { letSleep(); closeModal(); }
   const parts = [];
   if (R.songs) parts.push(`<b>${n(R.songs, 'lied', 'liederen')}</b> teruggezet`);
   if (R.lists) parts.push(n(R.lists, 'playlist', 'playlists'));
@@ -4286,11 +4527,11 @@ VIEWS.more = async () => {
       </ul>
       <p>Dat doe je één keer; daarna staat alles op dit apparaat.</p>
       <div class="row-actions"><button class="btn" id="hintGo">📥 Ophalen</button><button class="btn sec" id="hintNo">Niet nodig</button></div></div>`}
-    <div class="card"><h3>📲 Op je tablet zetten</h3>
+    <div class="card"><h3>📲 ${DEVICE === 'android' ? 'Op je tablet zetten' : INSTALL[DEVICE][0]}</h3>
       ${isStandalone() ? '<p style="margin:0">✔ Liedboek draait als losse app. Alles werkt ook zonder internet.</p>' : `
-      <p style="margin-top:0">Installeer Liedboek als losse app. Daarna start je hem vanaf je startscherm, zonder adresbalk, en werkt alles ook zonder internet.</p>
+      <p style="margin-top:0">${DEVICE === 'android' ? 'Installeer Liedboek als losse app. Daarna start je hem vanaf je startscherm, zonder adresbalk, en werkt alles ook zonder internet.' : 'Zet Liedboek als losse app op dit apparaat. Alles werkt dan ook zonder internet.'}</p>
       ${installEvt ? '<button class="btn" id="install">📲 Installeer Liedboek</button>' : ''}
-      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Chrome:</b> menu ⋮ → <i>App installeren</i> of <i>Toevoegen aan startscherm</i>.<br><b>Internet:</b> menu ☰ → <i>Pagina toevoegen aan</i> → <i>Startscherm</i>.</p>`}
+      ${DEVICE !== 'android' ? `<div class="muted" style="font-size:13px;line-height:1.45">${installList('margin:0;padding-left:20px')}</div>` : `<p class="muted" style="font-size:13px;margin-bottom:0"><b>Chrome:</b> menu ⋮ → <i>App installeren</i> of <i>Toevoegen aan startscherm</i>.<br><b>Internet:</b> menu ☰ → <i>Pagina toevoegen aan</i> → <i>Startscherm</i>.</p>`}`}
     </div>
     <div class="card"><h3>➕ Liederen toevoegen</h3>
       <button class="btn block" id="iFiles">📂 Bestanden kiezen (PDF, Word, foto, ChordPro, zip)</button>
@@ -4327,7 +4568,7 @@ VIEWS.more = async () => {
       <div id="pedalOpts" ${st.pedal ? '' : 'hidden'}>
         <label class="f">Wat doet een tik op het pedaal?</label><p class="muted" style="font-size:13px;margin:0 0 6px">Scherm voor scherm: onderaan het lied gaat de volgende tik naar het volgende lied in de playlist.</p><select id="sPedalMode"><option value="page">Scherm voor scherm</option><option value="song">Meteen naar het volgende lied</option></select>
         <div class="pedaltest" id="pedalTest" aria-live="polite">Druk op je pedaal om te testen…</div>
-        <p class="muted" style="font-size:13px;margin-bottom:0"><b>Koppelen:</b> zet het pedaal aan en koppel het bij de <b>Bluetooth-instellingen</b> van je tablet of telefoon, net als een koptelefoon. Gebruik de stand voor <b>pijltjes</b> of <b>Page Up/Down</b> (bij de meeste pedalen de standaard). Verdwijnt daarna het schermtoetsenbord? Tik onderin op het toetsenbord-icoontje, of zet bij Android-instellingen → <i>Fysiek toetsenbord</i> → <i>Schermtoetsenbord tonen</i> aan.</p></div></div>
+        <p class="muted" style="font-size:13px;margin-bottom:0"><b>Koppelen:</b> zet het pedaal aan en koppel het bij de <b>Bluetooth-instellingen</b> van je tablet of telefoon, net als een koptelefoon. Gebruik de <b>toetsenbordstand</b>, met <b>pijltjes</b> of <b>Page Up/Down</b> (bij de meeste pedalen de standaard). Gebeurt er niets, vooral op een iPad? Dan staat het pedaal vaak in een andere stand. Verdwijnt daarna het schermtoetsenbord? Tik onderin op het toetsenbord-icoontje, of zet bij Android-instellingen → <i>Fysiek toetsenbord</i> → <i>Schermtoetsenbord tonen</i> aan.</p></div></div>
     <div class="card"><h3>💾 Backup</h3>
       <p class="muted" style="margin-top:0">Alles staat alleen op dit apparaat. Maak regelmatig een backup (bijv. naar Google Drive), ook om alles naar een ander apparaat te zetten. Terugzetten voegt alleen toe: wat er al in staat blijft staan.</p>
       <div class="row-actions"><button class="btn" id="bExp">Backup downloaden</button><button class="btn sec" id="bImp">Backup terugzetten</button></div>

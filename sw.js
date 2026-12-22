@@ -1,5 +1,5 @@
 // Liedboek service worker: maakt de app offline bruikbaar en ontvangt gedeelde bestanden
-const CACHE = 'liedboek-v39';
+const CACHE = 'liedboek-v40';
 const SHELL = [
   './', './index.html', './manifest.json', './chords.json',
   './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
@@ -7,7 +7,8 @@ const SHELL = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // no-cache: altijd bij de server navragen, anders komt een oud bestand uit de browsercache in de nieuwe versie terecht
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'no-cache' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
@@ -39,10 +40,28 @@ async function handleShare(request) {
     await new Promise((res, rej) => {
       const t = db.transaction('items', 'readwrite');
       items.forEach(i => t.objectStore('items').put(i));
-      t.oncomplete = res; t.onerror = () => rej(t.error);
+      t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error); // afgebroken = opslag vol
     });
   } catch (err) { /* toch doorsturen naar de app */ }
   return Response.redirect(new URL('./#/inbox', self.registration.scope).href, 303);
+}
+
+// ---- De pagina zelf ----
+// Eerst netwerk (nieuwste versie). Komt die niet snel en helemaal binnen (geen internet, trage wifi, serverfout),
+// dan opent de bewaarde versie. Alleen een goede, volledige pagina vervangt de bewaarde versie.
+const WAIT = 2500, SCOPE = new URL(self.registration.scope).pathname;
+async function freshPage(req) {
+  const res = await fetch(req); if (!res.ok) return res;
+  const page = new Response(await res.blob(), { headers: { 'Content-Type': res.headers.get('Content-Type') || 'text/html; charset=utf-8' } });
+  try { await (await caches.open(CACHE)).put('./index.html', page.clone()); } catch (err) { /* opslag vol: de pagina gewoon tonen */ }
+  return page;
+}
+async function openPage(net) {
+  const saved = await caches.match('./index.html');
+  if (!saved) return net;
+  const slow = new Promise(r => setTimeout(r, WAIT));
+  const res = await Promise.race([net.catch(() => null), slow]);
+  return res && res.ok ? res : saved;
 }
 
 self.addEventListener('fetch', e => {
@@ -51,11 +70,10 @@ self.addEventListener('fetch', e => {
   if (req.method === 'POST' && url.pathname.endsWith('/share-target')) { e.respondWith(handleShare(req)); return; }
   if (req.method !== 'GET' || url.origin !== location.origin) return;
 
-  // Pagina zelf: eerst netwerk (nieuwste versie), zonder internet uit de cache
-  if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then(res => {
-      const copy = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', copy)); return res;
-    }).catch(() => caches.match('./index.html')));
+  if (req.mode === 'navigate' && [SCOPE, SCOPE + 'index.html'].includes(url.pathname)) {
+    const net = freshPage(req);
+    e.respondWith(openPage(net));
+    e.waitUntil(net.catch(() => { })); // een trage nieuwe versie mag op de achtergrond nog binnenkomen, voor de volgende keer
     return;
   }
   // Overige bestanden: eerst cache, dan netwerk
