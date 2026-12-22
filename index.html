@@ -2768,9 +2768,39 @@ function confirmDeleteSong(song) {
 }
 // Lied weg: ook het bestand (als geen ander lied het gebruikt) en uit alle playlists
 async function deleteSong(song) {
-  await releaseFile(song);
   await DB.del('songs', song.id); S.songs = S.songs.filter(s => s.id !== song.id);
   for (const p of S.playlists) { const before = p.items.length; p.items = p.items.filter(i => i.songId !== song.id); if (p.items.length !== before) await savePlaylist(p); }
+  await releaseFile(song); // als laatste: mislukt het verwijderen, dan heeft het lied zijn bestand nog
+}
+// Een hele map leegmaken (Meer → Map leegmaken)
+const songsInMap = m => S.songs.filter(s => mapOf(s) === m);
+const nLied = n => `${n} ${n === 1 ? 'lied' : 'liederen'}`;
+function emptyMapDialog(map) {
+  const n = songsInMap(map).length; if (!n) return toast('Deze map is al leeg');
+  const ids = new Set(songsInMap(map).map(s => s.id)), lists = S.playlists.filter(p => p.items.some(i => ids.has(i.songId))).length;
+  const m = modal(`<h2>${BANKS[map]} leegmaken?</h2>
+    <p style="margin-top:0"><b>${n === 1 ? 'Het enige lied' : `Alle ${n} liederen`}</b> in de map <b>${BANKS[map]}</b>${shownMap(map) ? '' : ' (verborgen op het beginscherm)'} ${n === 1 ? 'wordt' : 'worden'} verwijderd, ook uit je playlists${lists ? ` (nu in ${lists} ${lists === 1 ? 'playlist' : 'playlists'})` : ''}. Dit kan niet ongedaan worden gemaakt.</p>
+    <p>Maak eerst een backup. Dan kun je de liederen later nog terugzetten. In je playlists moet je ze dan wel zelf weer kiezen.<br><span class="muted" style="font-size:13px">Laatste backup: ${lastBackup() ? new Date(lastBackup()).toLocaleString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'nog nooit'}</span></p>
+    <button class="btn sec block" id="emBackup">💾 Eerst backup maken</button>
+    <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn destr" id="emYes">Verwijder ${nLied(n)}</button></div>`);
+  $('#emBackup', m).onclick = async () => { await exportBackup(); if (location.hash === '#/more') emptyMapDialog(map); }; // daarna terug naar de vraag
+  $('#emYes', m).onclick = () => emptyMap(map);
+}
+async function emptyMap(map) {
+  const list = songsInMap(map), fail = []; let done = 0;
+  const setProg = progModal(`${BANKS[map]} leegmaken…`);
+  await keepAwake();
+  try {
+    for (let i = 0; i < list.length; i++) {
+      setProg(`${i + 1} van ${list.length}: ${list[i].title || ''}`, i / list.length);
+      try { await deleteSong(list[i]); done++; } catch (e) { console.warn(e); fail.push(`${list[i].title || 'Lied'} (${e?.message || 'onbekende fout'})`); }
+    }
+  } finally { wakeLock?.release?.(); wakeLock = null; }
+  closeModal();
+  goThen('#/more', () => modal(`<h2>${fail.length ? 'Niet alles is verwijderd' : 'Klaar ✔'}</h2>
+    <p style="margin-top:0"><b>${nLied(done)}</b> verwijderd uit ${BANKS[map]}.${fail.length ? `<br><b>${nLied(fail.length)}</b> ${fail.length === 1 ? 'kon' : 'konden'} niet helemaal worden verwijderd. Probeer het nog een keer.` : ''}</p>
+    ${fail.length ? `<p class="muted" style="font-size:13px">${fail.slice(0, 10).map(esc).join('<br>')}${fail.length > 10 ? `<br>en nog ${fail.length - 10}` : ''}</p>` : ''}
+    <div class="actions"><button class="btn" data-close>Sluiten</button></div>`));
 }
 
 /* ---------- Playlists ---------- */
@@ -2962,7 +2992,8 @@ const MANUAL = [
     <li>Met de knoppen bovenin kies je een map, bijv. <b>Opwekking Akkoorden</b>.</li>
     <li>Sorteren kan op <b>A–Z</b>, <b>Nummer</b> of <b>Recent</b>.</li>
     <li>Wil je sommige mappen niet zien? <b>Meer → Mappen op het beginscherm</b>. Er wordt niets verwijderd.</li>
-    <li>Lied weg? Veeg het naar links en tik op <b>Verwijderen</b>.</li></ul>`],
+    <li>Lied weg? Veeg het naar links en tik op <b>Verwijderen</b>.</li>
+    <li>Een hele map in één keer weg? <b>Meer → Map leegmaken</b>. Maak eerst een backup: het kan niet ongedaan worden gemaakt.</li></ul>`],
   ['🎵', 'Een lied spelen', `<p>Bovenin een lied staat een balk met knoppen. Op een telefoon kun je die balk opzij schuiven.</p><ul>
     <li><b>− G +</b>: transponeren, een halve toon omlaag of omhoog.</li>
     <li><b>Capo</b>: kies de capo. De knop wordt <b>geel</b> zolang er een capo op staat, en de akkoorden passen zich aan.</li>
@@ -3036,7 +3067,8 @@ const MANUAL = [
     <li>Per groep kies je zelf wat je houdt. Er wordt nooit vanzelf iets verwijderd.</li></ul>`],
   ['🎨', 'Instellingen', `<ul>
     <li><b>Meer → Weergave en stylus</b>: thema (licht, donker voor op het podium, of automatisch), kruizen of mollen, lettergrootte en wat je vinger doet tijdens het schrijven.</li>
-    <li><b>Meer → Mappen op het beginscherm</b>: kies welke mappen je bij Liederen ziet.</li></ul>`],
+    <li><b>Meer → Mappen op het beginscherm</b>: kies welke mappen je bij Liederen ziet.</li>
+    <li><b>Meer → Map leegmaken</b>: verwijder alle liederen uit één map, ook uit je playlists. De app vraagt het eerst nog een keer. Andere mappen blijven zoals ze zijn.</li></ul>`],
   ['🛟', 'Als er iets misgaat', `<ul>
     <li>Zie je <b>Er ging iets mis</b>? Tik op <b>Naar Liederen</b> of <b>Opnieuw laden</b>. Je liederen zijn veilig.</li>
     <li>Melding dat de opslag vol is? Verwijder liederen die je niet meer nodig hebt, of maak ruimte vrij op je apparaat.</li>
@@ -4014,6 +4046,11 @@ VIEWS.more = async () => {
       <p class="muted" style="margin-top:0">Alles staat alleen op dit apparaat. Maak regelmatig een backup (bijv. naar Google Drive), ook om alles naar een ander apparaat te zetten. Terugzetten voegt alleen toe: wat er al in staat blijft staan.</p>
       <div class="row-actions"><button class="btn" id="bExp">Backup downloaden</button><button class="btn sec" id="bImp">Backup terugzetten</button></div>
       <p class="muted" id="stats" style="font-size:13px;margin-bottom:0"></p></div>
+    <div class="card" id="emptyCard"><h3>🗑️ Map leegmaken</h3>
+      <p class="muted" style="margin-top:0;font-size:14px">Verwijder in één keer alle liederen uit een map. Je krijgt eerst nog een vraag. De map zelf blijft bestaan.</p>
+      <label class="f" for="emMap">Welke map?</label>
+      <select id="emMap"><option value="">Kies een map…</option>${MAPS.map(m => { const n = songsInMap(m).length; return `<option value="${m}" ${n ? '' : 'disabled'}>${BANKS[m]} (${n ? nLied(n) : 'leeg'})${shownMap(m) ? '' : ' – verborgen'}</option>`; }).join('')}</select>
+      <div class="row-actions"><button class="btn danger" id="emGo" disabled>${ico('trash', 18)} Map leegmaken…</button></div></div>
     <div class="card"><h3>💡 Tips</h3><ul style="margin:0;padding-left:20px">
       <li>PDF uit WhatsApp of e-mail? Houd het bericht ingedrukt, kies <b>Delen</b> (niet <i>Openen met</i>) en dan <b>Liedboek</b>. Daarna kies je de map.</li>
       <li>Eén PDF met meerdere liederen? Vink bij toevoegen <b>Hier staan meerdere liederen in</b> aan, of open hem, tik op het potlood (Bewerken) en dan op <b>Opknippen in losse liederen</b>.</li>
@@ -4055,6 +4092,8 @@ VIEWS.more = async () => {
   $('#sZang').onchange = e => { st.zang = e.target.checked; saveSettings(); toast(st.zang ? 'Zangersweergave aan: liederen zonder akkoorden 🎤' : 'Zangersweergave uit: akkoorden weer zichtbaar'); };
   $('#sFont').oninput = e => { st.font = +e.target.value; $('#fv').textContent = st.font + 'px'; saveSettings(); };
   $('#bExp').onclick = exportBackup; $('#bImp').onclick = pickBackup;
+  $('#emMap').onchange = e => { $('#emGo').disabled = !e.target.value; };
+  $('#emGo').onclick = () => { const m = $('#emMap').value; if (m) emptyMapDialog(m); };
   const dn = findDuplicates().length; if (dn) $('#dupN').textContent = `${dn} ${dn === 1 ? 'groep lijkt' : 'groepen lijken'} dubbel`;
   let usage = '', safe = null; try { const e = await navigator.storage?.estimate?.(); if (e) usage = ` · ${(e.usage / 1048576).toFixed(1)} MB gebruikt`; safe = await navigator.storage?.persisted?.(); } catch { }
   const s = $('#stats'); if (s) s.innerHTML = `${S.songs.length} liederen · ${S.playlists.length} playlists · ${S.notes.length} notities${usage}<br>Laatste backup: <b>${lastBackup() ? new Date(lastBackup()).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' }) : 'nog nooit'}</b>${safe === true ? '<br>✔ Opslag beschermd: de browser ruimt je liederen niet zelf op.' : safe === false ? '<br>De browser heeft de opslag nog niet beschermd. Installeer Liedboek als app (zie boven) en maak regelmatig een backup.' : ''}`;
