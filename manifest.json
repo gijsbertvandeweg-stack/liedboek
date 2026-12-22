@@ -27,7 +27,7 @@
       "url": "url",
       "files": [{
         "name": "files",
-        "accept": ["application/pdf", "text/plain", "text/*", "image/*", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/octet-stream", ".pdf", ".txt", ".cho", ".chordpro", ".chopro", ".crd", ".pro", ".onsong", ".docx", ".jpg", ".jpeg", ".png"]
+        "accept": ["application/pdf", "text/plain", "text/*", "image/*", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/zip", "application/x-zip-compressed", "application/octet-stream", ".pdf", ".zip", ".txt", ".cho", ".chordpro", ".chopro", ".crd", ".pro", ".onsong", ".docx", ".jpg", ".jpeg", ".png"]
       }]
     }
   },
