@@ -249,6 +249,9 @@ body.full nav.tabs{display:none}
 @media (min-width:700px){.manual .mbody{padding-left:52px}}
 .manual .mbody ul{margin:0;padding-left:18px}.manual .mbody li{margin:5px 0}.manual .mbody p{margin:0 0 6px}
 .manrow .nthumb{font-size:22px}
+.pedaltest{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--fill);font-size:15px;text-align:center}
+.pedaltest.ok{animation:pedalOk .6s var(--ease)}
+@keyframes pedalOk{0%{background:var(--accent-soft);transform:scale(.97)}100%{background:var(--fill);transform:none}}
 .notepage{max-width:800px;margin:0 auto;padding:24px 18px 40vh;font-size:var(--font);white-space:pre-wrap}
 .pl-item{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--card);border:0;border-radius:12px;margin-bottom:8px;min-height:58px}
 .pl-item .main{flex:1;min-width:0;cursor:pointer}
@@ -549,7 +552,7 @@ const NORM = {
 };
 const okRec = x => x && typeof x === 'object' && x.id != null;
 const ui = { q: '', filter: 'alle', sort: 'titel', nq: '' };
-const DEFAULT_SETTINGS = { theme: 'auto', accidentals: 'auto', font: Math.min(screen.width, screen.height) <= 600 ? 18 : 20, speed: 3, finger: 'auto', metroVol: 0.7, zang: false, ink: { tool: 'pen', color: 0, size: 1 } };
+const DEFAULT_SETTINGS = { theme: 'auto', accidentals: 'auto', font: Math.min(screen.width, screen.height) <= 600 ? 18 : 20, speed: 3, finger: 'auto', metroVol: 0.7, zang: false, ink: { tool: 'pen', color: 0, size: 1 }, pedal: true, pedalMode: 'page' };
 function loadSettings() {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('liedboek-settings') || '{}'); } catch { }
   S.settings = { ...DEFAULT_SETTINGS, ...saved, ink: { ...DEFAULT_SETTINGS.ink, ...(saved.ink || {}) } };
@@ -2371,22 +2374,8 @@ function openViewer(ctx) {
     pv.disabled = ctx.index === 0; nx.disabled = ctx.index >= pl.items.length - 1;
     pv.onclick = () => goto(-1); nx.onclick = () => goto(1);
   }
-  // Voetpedaal en toetsen. Alleen in een tekstveld of als er een venster open is doen ze hun gewone werk.
-  // Na een tik op een knop (bijv. ♩ of ⛶) heeft die knop de focus: het pedaal moet dan gewoon blijven werken.
-  const typing = el => !!el?.closest?.('textarea,[contenteditable="true"]') || (el?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(el.type));
-  const PEDAL_KEYS = ['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', ' '];
-  const onKey = e => {
-    if (!PEDAL_KEYS.includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || $('#modalBg')) return;
-    e.preventDefault();
-    // focus van de knop halen, anders 'drukt' de spatie van het pedaal die knop nog eens in
-    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-    const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 4;
-    const atTop = window.scrollY <= 2;
-    if (e.key === 'ArrowRight') { goto(1); e.preventDefault(); }
-    else if (e.key === 'ArrowLeft') { goto(-1); e.preventDefault(); }
-    else if (e.key === 'PageDown' || e.key === ' ' || e.key === 'ArrowDown') { if (atBottom && pl) goto(1); else window.scrollBy({ top: window.innerHeight * 0.8, behavior: 'smooth' }); e.preventDefault(); }
-    else if (e.key === 'PageUp' || e.key === 'ArrowUp') { if (atTop && pl) goto(-1); else window.scrollBy({ top: -window.innerHeight * 0.8, behavior: 'smooth' }); e.preventDefault(); }
-  };
+  // Bladerpedaal en toetsen (Page Down/Up, pijltjes, spatie). In een tekstveld of venster doen ze hun gewone werk.
+  const onKey = pedalHandler(pl ? goto : null);
   document.addEventListener('keydown', onKey); cleanup.push(() => document.removeEventListener('keydown', onKey));
   if (pl) {
     let sx = 0, sy = 0;
@@ -2396,6 +2385,31 @@ function openViewer(ctx) {
     cleanup.push(() => { document.removeEventListener('touchstart', ts); document.removeEventListener('touchend', te); });
   }
 }
+/* ---------- Bladerpedaal (Bluetooth) ----------
+   Een pedaal werkt als een toetsenbord: het stuurt Page Down/Up, pijltjes, spatie of Enter.
+   Rechts = verder, links = terug. Uit te zetten bij Meer. */
+const PEDAL_NEXT = ['PageDown', 'ArrowDown', 'ArrowRight', ' ', 'Enter', 'MediaTrackNext'];
+const PEDAL_PREV = ['PageUp', 'ArrowUp', 'ArrowLeft', 'MediaTrackPrevious'];
+const pedalDir = e => PEDAL_NEXT.includes(e.key) ? 1 : PEDAL_PREV.includes(e.key) ? -1 : 0;
+const typingIn = el => !!el?.closest?.('textarea,select,[contenteditable="true"]') || (el?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(el.type));
+// goto(±1) gaat naar het volgende/vorige onderdeel van de playlist (of null buiten een playlist)
+function pedalHandler(goto) {
+  return e => {
+    if (!S.settings.pedal) return;
+    const d = pedalDir(e);
+    if (!d || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target) || $('#modalBg')) return;
+    e.preventDefault();
+    // focus van een knop halen, anders 'drukt' de spatie of Enter van het pedaal die knop nog eens in
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    if (e.repeat) return; // pedaal ingedrukt houden: niet doorrazen
+    const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    const atTop = window.scrollY <= 2;
+    const turn = () => window.scrollBy({ top: d * window.innerHeight * 0.85, behavior: REDUCED() ? 'auto' : 'smooth' });
+    if (S.settings.pedalMode === 'song' && goto) return goto(d);
+    if (d > 0 ? atBottom : atTop) { if (goto) goto(d); else if (d > 0) toast('Einde van het lied'); }
+    else turn();
+  };
+}
 function showNoteItem(pl, index) {
   const it = pl.items[index];
   app.innerHTML = `<header class="top"><a class="icon plain" href="#/playlist/${pl.id}" aria-label="Terug">${ico('back')}</a><h1>Notitie<small>${esc(pl.name)} · ${esc(niceDate(pl.date))}</small></h1></header>
@@ -2403,7 +2417,7 @@ function showNoteItem(pl, index) {
     <div class="playfoot"><button id="prev" ${index === 0 ? 'disabled' : ''}>◀ Vorige</button><span class="pos">${index + 1} / ${pl.items.length}</span><button id="next" ${index >= pl.items.length - 1 ? 'disabled' : ''}>Volgende ▶</button></div>`;
   $('#prev').onclick = () => go(`#/play/${pl.id}/${index - 1}`);
   $('#next').onclick = () => go(`#/play/${pl.id}/${index + 1}`);
-  const onKey = e => { if (e.key === 'ArrowRight' || e.key === 'PageDown') $('#next').click(); if (e.key === 'ArrowLeft' || e.key === 'PageUp') $('#prev').click(); };
+  const onKey = pedalHandler(d => (d > 0 ? $('#next') : $('#prev'))?.click());
   document.addEventListener('keydown', onKey); cleanup.push(() => document.removeEventListener('keydown', onKey));
 }
 
@@ -2714,7 +2728,7 @@ const MANUAL = [
     <li>Voeg liederen toe met <b>＋ Liederen</b>, en losse tekst met <b>＋ Notitie</b>.</li>
     <li>Met ▲ ▼ zet je de volgorde goed.</li>
     <li>Elk lied onthoudt in de playlist <b>zijn eigen toonsoort</b>. Het lied zelf verandert niet.</li>
-    <li>Tik op <b>Start</b> om te spelen. Onderin blader je met <b>Vorige</b> en <b>Volgende</b>, of met een voetpedaal (bijv. AirTurn).</li>
+    <li>Tik op <b>Start</b> om te spelen. Onderin blader je met <b>Vorige</b> en <b>Volgende</b>, door opzij te vegen, of met een bladerpedaal (zie hieronder).</li>
     <li>Met de deelknop stuur je de lijst via WhatsApp of e-mail.</li>
     <li>Playlist weg? Veeg hem naar links en tik op <b>Verwijderen</b>.</li></ul>`],
   ['📅', 'Muzikale afspraken en liturgie', `<ul>
@@ -2732,6 +2746,13 @@ const MANUAL = [
     <li><b>Akkoordenboek:</b> bij Liederen bovenin, of in een lied in de knoppenbalk. Typ een akkoord (bijv. <i>Am7</i> of <i>D/F#</i>) en je ziet 6 manieren om het te spelen. Met <b>Luister</b> hoor je hoe het klinkt.</li>
     <li><b>Metronoom:</b> bij Liederen bovenin, of in een lied. Stel het tempo in met − en +, of tik mee met <b>Tik mee</b>.</li>
     <li>Met <b>Bewaar bij lied</b> onthoudt het lied het tempo.</li></ul>`],
+  ['🦶', 'Bladerpedaal (Bluetooth)', `<ul>
+    <li>Met een Bluetooth-bladerpedaal (bijv. AirTurn, PageFlip of Joyo) blader je met je voet, zodat je handen vrij blijven.</li>
+    <li><b>Koppelen:</b> zet het pedaal aan en koppel het bij de Bluetooth-instellingen van je tablet of telefoon. Gebruik de stand voor <b>pijltjes</b> of <b>Page Up/Down</b>.</li>
+    <li>Zet het aan bij <b>Meer → Bladerpedaal</b>. Daar kun je ook testen of het pedaal werkt.</li>
+    <li><b>Rechts</b> = verder, <b>links</b> = terug.</li>
+    <li>Standaard gaat een tik <b>een scherm verder</b>. Ben je onderaan, dan gaat de volgende tik naar het volgende lied in de playlist. Je kunt ook kiezen voor <b>meteen naar het volgende lied</b>.</li>
+    <li>Verdwijnt het schermtoetsenbord zolang het pedaal verbonden is? Tik onderin op het toetsenbord-icoontje om het terug te halen.</li></ul>`],
   ['🎤', 'Zangersweergave', `<ul>
     <li>Zet <b>Meer → Zangersweergave</b> aan op de tablet of telefoon van een zanger.</li>
     <li>Dan zie je alleen de tekst, zonder akkoorden.</li>
@@ -3426,6 +3447,12 @@ VIEWS.more = async () => {
       <div><label class="f">Kruizen of mollen</label><select id="sAcc"><option value="auto">Automatisch per toonsoort</option><option value="#">Altijd # (C#, F#)</option><option value="b">Altijd b (Db, Gb)</option></select></div></div>
       <label class="f">Vinger tijdens schrijven met de stylus</label><select id="sFinger"><option value="auto">Automatisch (zodra je een pen gebruikt, scrollt je vinger)</option><option value="scroll">Vinger scrollt, alleen de pen schrijft</option><option value="draw">Vinger schrijft ook</option></select>
       <label class="f">Lettergrootte liederen: <b id="fv">${st.font}px</b></label><input type="range" id="sFont" min="12" max="48" step="1" value="${st.font}" style="width:100%"></div>
+    <div class="card" id="pedalCard"><h3>🦶 Bladerpedaal (Bluetooth)</h3>
+      <label class="pick setrow"><span><b>Bladeren met een pedaal</b><br><span class="muted" style="font-size:14px">Rechts = verder, links = terug. Werkt in een lied en in een playlist.</span></span><input type="checkbox" class="switch" id="sPedal" ${st.pedal ? 'checked' : ''}></label>
+      <div id="pedalOpts" ${st.pedal ? '' : 'hidden'}>
+        <label class="f">Wat doet een tik op het pedaal?</label><p class="muted" style="font-size:13px;margin:0 0 6px">Scherm voor scherm: onderaan het lied gaat de volgende tik naar het volgende lied in de playlist.</p><select id="sPedalMode"><option value="page">Scherm voor scherm</option><option value="song">Meteen naar het volgende lied</option></select>
+        <div class="pedaltest" id="pedalTest" aria-live="polite">Druk op je pedaal om te testen…</div>
+        <p class="muted" style="font-size:13px;margin-bottom:0"><b>Koppelen:</b> zet het pedaal aan en koppel het bij de <b>Bluetooth-instellingen</b> van je tablet of telefoon, net als een koptelefoon. Gebruik de stand voor <b>pijltjes</b> of <b>Page Up/Down</b> (bij de meeste pedalen de standaard). Verdwijnt daarna het schermtoetsenbord? Tik onderin op het toetsenbord-icoontje, of zet bij Android-instellingen → <i>Fysiek toetsenbord</i> → <i>Schermtoetsenbord tonen</i> aan.</p></div></div>
     <div class="card"><h3>🧹 Dubbele liederen</h3>
       <p class="muted" style="margin-top:0">Staan er liederen dubbel in? Zoek ze op en kies per groep zelf wat je houdt. Er wordt nooit vanzelf iets samengevoegd of verwijderd.</p>
       <div class="row-actions" style="margin-top:0;align-items:center"><a class="btn sec" href="#/dubbel">🧹 Dubbele liederen zoeken</a><span class="muted" id="dupN" style="font-size:13px"></span></div></div>
@@ -3440,7 +3467,7 @@ VIEWS.more = async () => {
       <li>✍️ in een lied: schrijf met je S Pen op het blad. De knop op de pen is de gum.</li>
       <li>🗒️ in een lied: een post-it. Typ erop of schrijf erop met je S Pen.</li>
       <li>Lied weg? Veeg het in de lijst naar links en tik op <b>Verwijderen</b>.</li>
-      <li>Voetpedaal (bijv. AirTurn): pijltjes/PageDown bladeren door de playlist.</li>
+      <li>Bladerpedaal via Bluetooth (bijv. AirTurn, PageFlip, Joyo): zet het aan bij <b>Bladerpedaal</b> hierboven.</li>
       <li>In een playlist onthoudt elk lied zijn eigen toonsoort.</li></ul>
       <p class="muted" style="font-size:12px;margin-bottom:0">Akkoordgrepen: chords-db (MIT-licentie). PDF-weergave: pdf.js (Apache-licentie). Letter: Inter (OFL-licentie).</p></div>
     <p class="muted" id="disclaimer" style="font-size:13px;line-height:1.45;text-align:center;margin:24px 12px 32px">Gebruik van deze app is op eigen risico. De maker is niet aansprakelijk voor schade of voor gebruik van bladmuziek zonder de juiste rechten. Je bent zelf verantwoordelijk voor legaal gebruik van bladmuziek.</p>
@@ -3459,6 +3486,18 @@ VIEWS.more = async () => {
     st.hideMaps = off; saveSettings();
   });
   $('#sZang').checked = !!st.zang;
+  $('#sPedal').onchange = e => { st.pedal = e.target.checked; saveSettings(); $('#pedalOpts').hidden = !st.pedal; toast(st.pedal ? 'Bladerpedaal aan 🦶' : 'Bladerpedaal uit'); };
+  $('#sPedalMode').value = st.pedalMode === 'song' ? 'song' : 'page';
+  $('#sPedalMode').onchange = e => { st.pedalMode = e.target.value; saveSettings(); };
+  // test: laat zien welke knop van het pedaal binnenkomt
+  const pedalTest = e => {
+    const t = $('#pedalTest'); if (!t || !st.pedal || typingIn(e.target) || $('#modalBg')) return;
+    const d = pedalDir(e); if (!d) return;
+    e.preventDefault(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    const name = { ' ': 'Spatie', MediaTrackNext: 'Volgende', MediaTrackPrevious: 'Vorige' }[e.key] || e.key;
+    t.innerHTML = `✔ Pedaal werkt: <b>${d > 0 ? 'verder ▶' : '◀ terug'}</b> <span class="muted">(${esc(name)})</span>`; t.classList.remove('ok'); void t.offsetWidth; t.classList.add('ok');
+  };
+  document.addEventListener('keydown', pedalTest); cleanup.push(() => document.removeEventListener('keydown', pedalTest));
   $('#sZang').onchange = e => { st.zang = e.target.checked; saveSettings(); toast(st.zang ? 'Zangersweergave aan: liederen zonder akkoorden 🎤' : 'Zangersweergave uit: akkoorden weer zichtbaar'); };
   $('#sFont').oninput = e => { st.font = +e.target.value; $('#fv').textContent = st.font + 'px'; saveSettings(); };
   $('#bExp').onclick = exportBackup; $('#bImp').onclick = pickBackup;
