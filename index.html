@@ -1402,14 +1402,15 @@ async function releaseFile(song) { if (song.pdfId && !S.songs.some(x => x.id !==
 // helemaal klaar; van een lange bundel worden de verste bladen weer leeggemaakt, anders loopt het geheugen van de tablet vol.
 const MAX_CANVAS = 16e6, MAX_SHEETS = 32e6; // pixels: het grootste tekenvlak dat ook een iPad aankan, en alle bladen samen
 function pdfSheets(el, pdf, from, views, cleanupList, paint) {
-  const near = new Set(); let busy = null, task = null, off = false;
+  const near = new Set(); let busy = null, task = null, off = false, ver = 0;
+  el.redraw = () => { ver++; draw(); }; // akkoorden in een andere toon: het oude blad blijft staan tot het nieuwe klaar is
   const list = views.map((v, i) => {
     const c = document.createElement('canvas'); c.className = 'pdfpage'; c.style.aspectRatio = v.width + '/' + v.height;
     const x = { c, v, no: from + i, px: 0, bad: false }; el.appendChild(c); empty(x); return x;
   });
   function empty(x) { x.c.width = 20; x.c.height = Math.max(1, Math.round(20 * x.v.height / x.v.width)); x.px = 0; }
   const scaleOf = v => Math.min(Math.min(el.clientWidth || 800, 1000) / v.width * Math.min(window.devicePixelRatio || 1, 3), Math.sqrt(MAX_CANVAS / (v.width * v.height)));
-  const sharp = x => x.px && x.c.width >= x.v.width * scaleOf(x.v) * 0.8; // na draaien of inzoomen kan een blad te grof zijn
+  const sharp = x => x.px && x.ver === ver && x.c.width >= x.v.width * scaleOf(x.v) * 0.8; // na draaien of inzoomen kan een blad te grof zijn
   const away = x => { const b = x.c.getBoundingClientRect(); return b.bottom < 0 ? window.innerHeight - b.bottom : b.top; }; // verder in het lied gaat voor terug
   const total = () => list.reduce((a, x) => a + x.px, 0);
   const pick = () => {
@@ -1425,6 +1426,7 @@ function pdfSheets(el, pdf, from, views, cleanupList, paint) {
     if (busy || off) return;
     if (!el.isConnected) return stop();
     const x = busy = pick(); if (!x) return;
+    const mine = ver;
     try {
       const page = await pdf.getPage(x.no); if (off) return;
       const vp = page.getViewport({ scale: scaleOf(x.v) }), c = x.px ? document.createElement('canvas') : x.c; // staat er al iets: pas wisselen als het nieuwe klaar is
@@ -1432,6 +1434,7 @@ function pdfSheets(el, pdf, from, views, cleanupList, paint) {
       task = page.render({ canvasContext: c.getContext('2d'), viewport: vp }); await task.promise; page.cleanup();
       if (paint) { await paint(c, vp, x.no); if (off) return; } // bijv. akkoorden in een andere toon
       if (c !== x.c) { x.c.width = c.width; x.c.height = c.height; x.c.getContext('2d').drawImage(c, 0, 0); x.px = c.width * c.height; c.width = c.height = 0; }
+      x.ver = mine;
     } catch (e) {
       if (off) return;
       empty(x);
@@ -1526,10 +1529,191 @@ function pageChords(tc) {
   }
   return out;
 }
+/* ---------- Akkoorden lezen van een scan ----------
+   Een gescand blad (zoals uit Op toon hoogte) is een plaatje. De app zoekt de notenbalken en vergelijkt wat er vlak boven staat met
+   voorbeeldletters. Alles gebeurt op het apparaat zelf. SCAN_LETTERS: per teken [breedte, 40 rijen met 4 bits grijs per punt],
+   hoofdletters zijn 28 punten hoog. Wat niet zeker is, krijgt op het blad een vraagteken. */
+const SCAN_LETTERS = {"1":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATRDEAAAAAAAAAASabuTAAAAAAAAABSM7/tAAAAAAAABJq3v/7QAAAAAAAE3vtze+0AAAAAAACjeyXrvtAAAAAAAA663M577QAAAAAAAOZUgKe+0AAAAAAACVBACnvtAAAAAAAABEAAp77QAAAAAAAAAAAKe+0AAAAAAAAAAACnvtAAAAAAAAAAAAp77QAAAAAAAAAAAKe+0AAAAAAAAAAACnvtAAAAAAAAAAAAp77QAAAAAAAAAAAKe+0AAAAAAAAAAACnvtAAAAAAAAAAAAp77QAAAAAAAAAAAKe+0AAAAAAAAAAACnvtAAAAAAAAAAAAp77QAAAAAAAAAAAKe+0AAAAAAAAAAACnvtAAAAAAAAAAAA578QAAAAAABNEREau/HRERDEAA4u7u83/7Lu7uDAAOv//////////tAADi7u7u7u7u7u4MAATREREREREREQxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"2":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABEREAAAAAAAAAATRWZlQyAAAAAAATabzNzLpzEAAAABSM7+7e7+yVEAAAFJ3+ypiazv6kEAACjf62QyI2vv2CAAFb/rYgAAAmv/tAACff2CAAAAA578YQAnvKQQAAAAJ9/XIAEkVCAAAAABbf1yAAABEAAAAAAn39YQAAAAAAAAAAOe+1EAAAAAAAAAAVz+kwAAAAAAAAABSe61EAAAAAAAAAE43scgAAAAAAAAAUje2DAAAAAAAAABSd7YMQAAAAAAAAJq3sgxAAAAAAAAE3vuxzEAAAAAAAATjO62IAAAAAAAABON7aUgAAAAAAAAE43tlBAAAAAAAAADje2DEAAAAAAAAAJ87YMQAAAAAAAAAWvtkxAAAAAAAAABSu6kEAAAAAAAAAAn3+pkRERERERDEAOu/ty7u7u7u7uDAEv///////////swA4u7u7u7u7u7u4MAE0REREREREREQxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"3":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABEREAAAAAAAAAATRWZlQxAAAAAAATabzNzLljEAAAABWc7+7e7+yUEAAAFa7+ypiazv2UEAADnv2VMiNHvv2CAAFs/pQQAAAmz/tAACnvxhAAAAA578YQAnu4MAAAAAKN/WEAE0QxAAAAACff1hAAAAAAAAAAAo38YQAAAAAAAAABSu6kAAAAAAAAAAE438cgAAAAAAIzNGneyDAAAAAAAVmqvN23MQAAAAAAKN7v/rcxAAAAAAACe93e7acxAAAAAAAUZnib3slRAAAAAAAREiNYzupBAAAAAAAAAAE439ggAAAAAAAAAAFL/qQAAREQAAAAAAOe/FASV2QQAAAAADnvxRFa3IIAAAAAA678QBW/60EAAAABXP+kADnv2DEAAAFJ39ggAVvv2VMiI1nf61EAAnzv3KmJrO/scgAAAmre/u7u/tpiAAAAAkerzN3Lp0IAAAAAASNGZmZTIQAAAAAAAAARERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"4":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACNDIQAAAAAAAAAAJqunIAAAAAAAAAAVvv6TAAAAAAAAAAOe/+kwAAAAAAAAAnzv/pMAAAAAAAABa+3e6TAAAAAAAAFK7avukwAAAAAAACjep57pMAAAAAAAFs7GSe6TAAAAAAAUrtgznukwAAAAAAON6UEp7pMAAAAAAWzrUQKe6TAAAAABSu1yACnukwAAAAA43pMAAp7pMAAAACbOtRAAKe6TAAAAFa7HIAACnukwAAADnekwAAAp7pMAAAJ861EAAAKe6TAAAVvschAAADnukwAAOe7HVVVVVr7rdUMUv/7MzMzMzv/sy4JL7u7u7u7u///u2TN5mZmZmZms79qYYhIzMzMzMzWu6lMiEAAAAAAAACnukwAAAAAAAAAAAp7pMAAAAAAAAAAAKe6TAAAAAAAAAAACnukwAAAAAAAAAAAmqnIAAAAAAAAAAAEjMhAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"5":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEjREREREREQyEAACaru7u7u7u7piAAA57////////9ggAAOe/su7u7u7umIAADrutkREREREQhAAA6/pMAAAAAAAAAAAS/6CAAAAAAAAAAAEv9ggAAAAAAAAAABM/XIAAAAAAAAAABXP1yAAAAAAAAAAAVz9YhIzMyEAAAAAFs/XVomqqGQgAAABbf26ze7u7KcxAAAn3/7tzMze/sgxAAJ9/9uGVFed79gwABaruFIQARN8/8YQASREIQAAAAON/pMAAAAAAAAAABW/+0AAAAAAAAAAADnvxRAAAAAAAAAAAo78UQAAAAAAAAAAKO/FEBEiEAAAAAADnvxRAld1EAAAAABL/7QASt2UAAAAACff6TADrv2DEAAAJb78YQAWz+yFMiNGvv2DAAA3zv25iJrO/ZQQAAE3ve/u3u/shBAAAAAliszdzLljEAAAAAASRWZmVCEAAAAAAAAAERERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"6":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEREQAAAAAAAAABJFZmUyEAAAAAAAJYvM3Mp0EAAAAAA3vu7t7u2lEAAAACfO7KiJvf6kEAAAFb7qYyI1nf2CAAADnutRAAAUrdpAAAFs/HIAAAAViWMAADnupAAAAAASIhAAFb/YIAAAAAAAAAABbPxhAAAAAAAAAAAo37QBI0REMQAAAAOe+0JYq8u5YxAAADrupnve7u/slRAAA6/srMupms79pRAAO//tuEMzRq3+kwADv/7HIAAAFa78YQA7/+kwAAAAFs/pMAOv/WEAAAAASu+0ADrvxRAAAAADnvxAA578UQAAAAAo78UQKN/FEAAAAAKO/FEBbP1xAAAAADnvtAAEv+kwAAAABL/6MAAo77UQAAABbP6SAAFb/pQQAAFK78YQAAKN/ZUyI1nf2TAAABSd7rmInO/qQQAAABSc7u3e/slRAAAAABNpvN3LpzEAAAAAAAE1ZmZTIAAAAAAAAAABERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"7":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABERERERERERERAAJGZmZmZmZmZmVCAUnMzMzM3d3dzLhAFb7//////////qQBSt7u7u7u7v//6UATaJmZmZmZrf/sYgASIzMzMzM2vvxzAAAAAAAAAAON/YMQAAAAAAAAAnzupBAAAAAAAAABW+62IAAAAAAAAAA539gwAAAAAAAAACbP6kEAAAAAAAAAFK78cgAAAAAAAAACff6UEAAAAAAAAAFK78YQAAAAAAAAACff6TAAAAAAAAAABK78cgAAAAAAAAABbP6kEAAAAAAAAAA579ggAAAAAAAAABW++1EAAAAAAAAAAn3+kwAAAAAAAAAAOe/XIAAAAAAAAAAErvtRAAAAAAAAAAFc/qQAAAAAAAAAACff6TAAAAAAAAAAAo39cgAAAAAAAAAAOe/GEAAAAAAAAAAErvxRAAAAAAAAAAFK7rQAAAAAAAAAAAOLuDAAAAAAAAAAABRVMQAAAAAAAAAAABEQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"9":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABEREAAAAAAAAAATRWZlQhAAAAAAATabzNzKdBAAAAABSc7+7e7tpRAAAAFJ3+yoib3+pRAAADjf6mMiNY3+kwAAFc/rUQAAE438cgACjf1yAAAAFL7qMAA677QAAAAAKN/FEAS/6jAAAAABbP1yAEv+kwAAAAAEz+kgBM/pMAAAAABL/qMAS/6jAAAAAAS/+zADrvtAAAAAAVz/tAAo78YQAAAAKN/7QAFs/qQQAAAmvv+0AAOe/ZUiEjat7/tAABWu/bh2ec2877QAABWt/t3d3Zeu+zAAABSLzd3KdEruowAAABJGd3ZCFL/pIAAAAAASIhABXP1yAAAAAAAAAAAn38UQABIzEAAAAAOu6jAAE3mVEAAAAmz9cgABSu2UEAABWu6kAAADnv2EMiNq7sYQAAAVrv25iKzuxyAAAAAlre7t3u63MAAAAAAUiszcy5UgAAAAAAASRWZlQhAAAAAAAAAAEREQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"A":[27,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARIiEAAAAAAAAAAAAAAleHUgAAAAAAAAAAAAFa3dpBAAAAAAAAAAAAJ9//1yAAAAAAAAAAABSu//6kAAAAAAAAAAABbP///GEAAAAAAAAAADjf3e/YMAAAAAAAAAAVvuub7rUQAAAAAAAAAnz9hZ39cgAAAAAAAAA57rU2z+pBAAAAAAAAFc/pMUrvxhAAAAAAAAKN/HIDjf6TAAAAAAABSu61EBbP61EAAAAAACfP2TAASu/YIAAAAAADnvxiAAKN/qQQAAAAAVz+pRAAFs78cgAAAAA439lBERJb7+pAAAAAFL7+p1VVWM7/xhAAAAJ9/+3Lu7vO//2TAAAAOe///+7u7v//61EAABbP/u7u7t7u7//XIAADjf7KiIiIiJre/qMAAUvvyEIiIiIjSd/8YQAnz+tRAAAAAAFb/9gwA579kwAAAAAAA57+tRFc/8YgAAAAAAAn3/1yKN/qQQAAAAAAAVvv6kW+/YMAAAAAAAADjf/GfO7GEAAAAAAAABbO/Ye8uEEAAAAAAAAAOLy4RmVBAAAAAAAAAAFGZkEREQAAAAAAAAAAARIhAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],"B":[27,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjMzMzMzMyEAAAAAAAJpmZmZmZmXZCEAAAAAOd7u7u7u7tyoQQAAAAO//////////tpRAAAAOv/+3MzN3e7/6lEAAAOv/8hmZnd5vf/pMAAAOv/qQRERIjWd/8YQAAOv/pMAAAAAFb79gwAAOu/pMAAAAAA67+kxAAOu/pMAAAAAA57+kxAAOu/pMAAAAABK7tgxAAOv/pMAAAABJ87rYhAAOv/qUzMzM0e923MRAAOv/8mIiIiKzdtzEREAOv/+3MzMzd7tlSEREAOu/+7u7u7u7ut0IREAOu/9uqqqu7ze3JUhEAOu/rZERERVet7tlBEAOu/qMAAAARJZ3vxyAAOv/pMAAAAAAVrv6kAAO//pMAAAAAACjf+1EAO//pMAAAAAACfP/FEAO//pMAAAAAACff/FEAOv/pMAAAAAADnf+0AAOv/qMAAAAAEmvv6TAAOu/qUiIiIjRq7/xyAAOu/9l3d3d4rO/9kwAAOu/+3d3d3d7v7ZUQAAOu///////u7tuEEAAAKLzMzMzMzLuoYxAAAAFGZmZmZmZlVDEAAAAAAREREREREREAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],"C":[29,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABI0RUQyEAAAAAAAAAABNXmru7mFMQAAAAAAAAJYve7//u25UgAAAAAAE3re///////bcwAAAAATfO/ty7u7zv/scgAAAAJ87+uWVERXrO/rYgAAAWvv2mMRAAEkjO/qQQABSu/qUgAAAAATjf/YIAAn3+xiAAAAAAAVru2kEASu/pMAAAAAAAAnq7gwAWz/xhAAAAAAAAE1ZTEAKN/7UQAAAAAAAAEREQADnv6jAAAAAAAAAAAAAAA6/+kwAAAAAAAAAAAAAAS//pMAAAAAAAAAAAAAAEv/6TAAAAAAAAAAAAAABL/+kwAAAAAAAAAAAAAAO//pMAAAAAAAAAAAAAADrv6jAAAAAAAAAAAAAAAo7+pAAAAAAAAAASMyEAF9/7UQAAAAAAAAN5l0EBW//XIAAAAAAAAVvuxyADnv6kEAAAAAAAKN/8cgAnz/xyAAAAAAAVvv6kEABK7+tiEAAAABSd/8cgAAJs7+t0IQARJZ3/6UEAAAOM7+yXVERYvf/rYQAAABOM7/7bu7ze/+tiAAAAABN73v//7//uymIAAAAAABJYvN3u7dynQgAAAAAAAAE1aImZh2QhAAAAAAAAAAARIzMzIRAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"D":[29,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEzMzMzMzIhEAAAAAAAAUeIiIiIiHdlMgAAAAAAJ83d3d3d3dy6dBAAAAACjv/////////tpSAAAAAo7/7dzM3d7u/+tiAAAAKN/9l3d3eIm9/+tRAAACjf+1IiIiIjWc7+pBAAAo7/owAAAAABSN/9ggAAKO/6MAAAAAABSe/7QAACnv+jAAAAAAABbP/XIAA57/owAAAAAAAEv/6TAAOe/6MAAAAAAAA57/swADnv+jAAAAAAAAJ9/7QAA57/owAAAAAAABbP/FEAOe/6MAAAAAAAAVz/xhADnv+jAAAAAAAAFc/8YQA57/owAAAAAAABXP/XIAOe/7MAAAAAAAAVz/xhADnv+0AAAAAAAAFs/8UQA67/tAAAAAAAACjf+0AAOu/7QAAAAAAAA67+owADrv+0AAAAAAABXP/pIAA57/tAAAAAAAAo3/xhAAOe/6QAAAAAACa+/qQQADnv+kAAAAABJa7/xyAAA57/tSERESJHrf/ZQQAAOe/9l3d3d4rO/9lBAAADrv/t3d3d3e/+2VEAAAA67///////7t24QQAAAAJ7zMzMzMzLqXUxAAAAABNnd3d3d3ZlMhAAAAAAABEiIiIiIiERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"E":[27,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASMzMzMzMzMzMyIQAAJYmZmZmZmZmZmYYwAAOd7u7u7u7u7u7ttRAAOu////////////xhAAOu/+3d3czMzN3clBAAOu/8h3dmZmZmdmQgAAOu/qQhEREREREREAAAOu/pMAAAAAAAAAAAAAOu/pMAAAAAAAAAAAAAOv/pMAAAAAAAAAAAAAOv/pMAAAAAAAAAAAAAOv/pMAAAAAAAAAAAAAOu/qUiIiIiIiIhAAAAOu/9mId3d3d3d1IAAAOu/+7d3d3d3d3JMAAAOu///////////rQAAAOu/+zMzMu7u7y4MAAAOu/rdVVVVVVVVDEAAAOu/pMRERAAAAAAAAAAOv/pMAAAAAAAAAAAAAOv/pMAAAAAAAAAAAAAOu/pMAAAAAAAAAAAAAOu/pMAAAAAAAAAAAAAOu/pMAAAAAAAAAAAAAOu/pMAAAAAAAAAAAAAOu/qQiIREREREREAAAOu/sl3d3dmZmZmYxAAOu/+3d3d3czMzMtyAAOu////////////6TAAOMzMzMzMzMzMzMtyAAFGZ3dmZmZmZmZmYxAAARIiIiIiIiIiIiEQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],"F":[25,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABEREREREREREREAABNWZmZmZmZmZlVBAAJrzMzMzMzMzMy4MAAp7//////////+pAADnv/u7u7u7u7u2jAAOe/tqZmZmZmZmWIAA57+pTMzMzMzMzIQADnv6jAAAAAAAAAAAAOe/pMAAAAAAAAAAAA57+kwAAAAAAAAAAADnv6TAAAAAAAAAAAAOe/qMAAAAAAAAAAAA57+pCIREREREAAAADnv/HVVVURERCEAABOe/+uqqqqqqpYgABI57//u7t3d3d2TAAEjnv/u3d3d3d3ZMAATOe/tqZmZmZmZYgABM57+pTMzMzMzMhAAEjnv6TAAAAAAAAAAACOe/pMAAAAAAAAAAAE67+kwAAAAAAAAAAADrv6TAAAAAAAAAAAAOu/pMAAAAAAAAAAAA67+kwAAAAAAAAAAADrv6TAAAAAAAAAAAAOu/pMAAAAAAAAAAAA67+kwAAAAAAAAAAADrv6TAAAAAAAAAAAAOc3IIAAAAAAAAAAAEliHUgAAAAAAAAAAEhIzMhAAAAAAAAAAASAAAAAAAAAAAAAAABMAAAAAAAAAAAAAAAEwAAAAAAAAAAAAAAASAAAAAAAAAAAAAAAAE="],"G":[32,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABEjRERDIQAAAAAAAAAAABJGiau7qYYyAAAAAAAAAAFHrN7v/+7cljEAAAAAAAAmrO///////+yEEAAAAAACa+/+3Lu7vO7/2UEAAAAAJr7+2oZURFac7/2DAAAAAVrv7IQhEAASN77+thAAAAOd/scxAAAAAAJr79kwAAAWz/yDEAAAAAAAON/qUQAAON/qQQAAAAAAABWsyEEAAUv/1yAAAAAAAAACV2QgAAF9/8UQAAAAAAAAABIRAAACjf60AAAAAAAAAAAAAAAAA67+kwAAAAAAAAAAAAAAAAS//pMAAAAAEjMzMiIiEAAEv/2CAAAAAViZiIiIh1IABL/9ggAAAAOM7u7d3dyDAAO//pMAAAADnv/////+pAADrv6TAAAAAnvMzMzv/qQAAo3+pAAAAAE1VVVXvv6kAAFs/8YQAAAAARERE43+owABS//YIAAAAAAAAAKN/qMAADjv61EAAAAAAAACjf6jAAAVz/2UEAAAAAAAA57+owAAA43+yEEAAAAAASa+/qMAAAFK7+yVMRAAETWL7/6TAAAAJa7/24ZURFab3v/rYgAAAAJa3v7cy7vN7//spiAAAAAAFIve//////7sp0IAAAAAAAE1is3e7u3Ll0IQAAAAAAAAASRniZmYdTIQAAAAAAAAAAABEiMzMiEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"m":[34,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEREQAAAAEREQAAAAABIzIiNWZVMgABNFZlMhAAAAN5l2ebzMuWMjabzMuWMQAAFK3czd7u7tuGi97u7utzAAAVvv/uy6vO/szNy6vO/rYgABW//+uFRXvv/uuFRXvv2TAAFb/+tjERON/+tzERN87qQAAVv/2DAAAVz/2DAAAUrutRABW/+1EAAAS//GEAAASu+1EAFb/rQQAABL/7UQAAA577UQAVvupBAAAEvutRAAADnvtRABW+6kEAAAS+61EAAAOe+1EAFb/qQQAABL7rUQAAA577UQAVv+pBAAAEvutRAAADnvtRABW/6kEAAAS+61EAAAOe+1EAFb/qQQAABL7rUQAAA577UQAVv+pAAAAEvutRAAADnvtRABW/6kAAAAS+61EAAAOe+1EAFb/qQAAABL7rUQAAA577UQAVv+pAAAAEvutRAAADnvtRABW/6kAAAAS+61EAAAOe+1EAFb7ZMAAABK7qUQAAA53rUQADeqYgAAADeqcwAAACaagwAAE0QxAAAAE0QxAAAAEkQxAAAAEQAAAAAAEQAAAAAAERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="],"s":[20,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAREREQAAAAAAATRWZmUyEAAAACWKvMy7l0EAAAJqze3e7tyVEAAVre26qr3u2UEBOd7JZERp3uxyAUrupSERFJ3tgwFb/qQQAAFZunIBW/7HQhEAFFUxAUrv7JdTIREREAAmvv7cqXZCEAAAE3ve/+3bqFIQAAE2m97v/u2nMQAAAjV5ve7/7HMAAAARJFeb3v62ESMzEAESNYzv1yJYmEEAAAFJ39gifOxyAAAAJ9/YImz+tSAAAUnfxyFK79pkMzWM7rUQJr7+ypmb3uxyAAN77u7u7u63MQAAJpvN3dy5YxAAAAI1eJmHVCAAAAAAASMzIhEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"u":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABNDIQAAAAEjMhAAA4qWIAAAACaZcxABW+2TAAAAA53rYQAWz+kwAAAASu/GEQFs/pMAAAAErvxiIBXP6TAAAABK78YjAVz+kwAAABSu/GJAFc/pMAAAAUrvxRQBXP2TAAAAFL78UTAWz9kwAAAAS+/FEQFs/ZMAAAAEvvxRABfP2TAAAABL78UQAWz9gwAAAAS+/FEAFs/YIAAAAUv/xRABbP2CAAAAFb/8URAWz9gwAAABbP/FJAFc/qQAAAA43/xSYAS//HIQATa+/8UlADnv63Q0WL7//FEwAVvv7Kqr3v//xREAAnvu7u7u7e7rUQAAAmq83dy5ibuUEAAAAkZ4h2UzNVQgAAAAABIiIRAAERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"/":[11,"AAAAAAAAAAAAAAAAAAAAAAAAAAARIQAAABNnUAAAAWvHAAAAKe1wAAAErsUAAAFc6jAAACfeggAAA57XEAAAS/xRAAAWzqMAAAJ96CAAADnsYQAABL60AAABbOowAAAo3YIAAAOuxhAAAEvrQAAAFt6TAAACjtcgAAA67FEAABXOpAAAAn3pMAAAOe1yAAAEv8UQAAFc+0AAACfekwAAA57XIAAAS+xRAAAFzqMAAAB92CAAAAjLYQAAAEZSAAAAAREAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"a":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABIzMzIQAAAAAAACRomqqYYxAAAAABN7ze7u7clSAAAAA4zu26q83upRAAACfP63QzRZ3+kwAABK78YgAAFJ78YQAASbuDAAAAFs/YIAABNEMQAAAAS/6TAAAAAAAAAAAEv+kwAAAAASNERER8/pMAAAAkaKu7zMzv6TAAATe93u3d3d7+kwAAOM7sqYd3ed/pMAAnz+t0MiIiW/6TAAOu/GIAAAAEv+kwAVz+owAAAAFc/pMAFc/YIAAAACff6TABXP2CAAAAFK7+owAVz+owAAAUjO/qMAA678cyEjWbvO+1EQJ8/sl2ebymnf2WQAOM7+3d3aUlvv7JABN6zNzKdBAnrMyAAAJFZmUyEAAkVVMAAAARERAAAAABEQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"d":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASIhAAAAAAAAAAABR4YwAAAAAAAAAAAmvbUQAAAAAAAAAAJ9/FEAAAAAAAAAACffxRAAAAAAAAAAAn38UQAAAAAAAAAAJ9/FEAAAAAAAAAACffxRAAAAASMzMhAn38UQAAATaJqphSJ9/FEAABSc3u7duFjfxRAAFJ3+y6q8yq38UQACjf6mQzR6ze/FEAFb/rUQAAJr7/xRACjf1yAAAAJ9/8UQA678UQAAAAS//FEAS/6jAAAAADrvxRAVz+kwAAAAAo78UQFc/pIAAAAAKN/FEBbP6CAAAAACffxRAWz9ggAAAAAn38UQFs/oIAAAAAKN/FEBXP6TAAAAACjvxRAFz+owAAAAA578UQBL/7QAAAAAS//FEAOe/GEAAAAW3/xRACff6TAAABSu/8UQAUrvyEIiNZze/GEAAnz/2od5vLvfxhAAA3zv7d3dp3z8YQAAAmm83MuFJZuUEAAAATVmZUIQE0MgAAAAABEREAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],"j":[10,"AAAAAAAAAAAAAAAAAAAAAAEiIQAAE2hjEAAVvbUQABbPxhAAFJuUEAABMzEAAAAAAAAAAAAAAAABIiEAABNoYxAAFb21EAAWz8YQABbPxhAAFs/GEAAWz8YQABbPxhAAFs/GEAAWz8YQABbPxhAAFs/GEAAWz8YQABbPxhAAFs/GEAAWz8YQABbPxhAAFs/GEAAWz8YQABbPxhAAFs/GEAAWz8YQABbPxhAAFs/GEAAWz8YQABbPxhAAJ9/GEBJJ78UQNGm7gwA="],"i":[9,"AAAAAAAAAAAAAAAAAAABIiEAATaGMQAVvbUQAWz8YQAUm5QQABMzEAAAAAAAAAAAAAABIiEAATaGMQAVvbUQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAWz8YQAUm5QQABNDEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],"g":[23,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASIzIQABIiEAAAASV4mYZCE2hjEAABSL3u7cpja9tRAAFJ3+3LvNuI38YQACjf63VEacy+/GEAFb/rYgABOM7/xhACjf1yAAABSu/8UQA677UQAAABbP/FEAS/6jAAAAAEv/xRAVz+kwAAAAA578UQFc/YIAAAAAKN/FEBbP2CAAAAACffxRAWz9ggAAAAAn38UQFs/YIAAAAAKN/FEBXP6CAAAAACjvxRAFz+kwAAAAA678UQBL/7QAAAABXP/FEAOe/GEAAAAo3/xRACff6TEAACa+/8UQAUrv2EMiR7zO/FEAAmzv25iKzJrfxRAAAnve7t3bdY38UQAAAliry6hSJ9/FEAAAASNEQyECjfxRAAABEQAAAAA577QAACRVMQAAAAS+6jAAFJzIMAAAAn39cgAAOu/IQiEje+60EAABWruWQzRoq6YgAA=="],"(":[14,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAESIQAAAAATZ2MAAAABOMyDAAAAA43rUQAAACfOxiAAAAFb7YMAAAADnetRAAAAFs/XIAAAADrupBAAAAFs/XIAAAADnvtBAAAABL/pMAAAABbf1xAAAAAo38UQAAAAOu+0AAAAAEv+kwAAAABc/oIAAAABXP2CAAAAAWz9cgAAAAFs/XEAAAABbf1xAAAAAWz9cQAAAAFs/XIAAAABXP2CAAAAAFz+ggAAAABL/pMAAAAAOu+0AAAAACjfxRAAAAAWz9cgAAAABL/pMAAAAAKe+1EAAAABbP2CAAAAADnutBAAAAAWz9ggAAAAAo3rUQAAAAFK7pMAAAAAFquUEA=="],")":[14,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAEiEQAAAAADZ2MQAAAAA4zIMQAAAAFa7YMAAAAAJs7HIAAAAAON61EAAAABS+6TAAAAACffxhAAAAAErupAAAAAAn38YQAAAABL/pMAAAAAOe+1EAAAABff1xAAAAAVz+ggAAAAA6/qMAAAAAOe+0AAAAACjfxRAAAAAn38YQAAAAJ9/GEAAAABbf1hAAAAAW39cQAAAAFt/WEAAAACffxhAAAAAn38YQAAAAKN/FEAAAADnvtAAAAABL/qMAAAABXP2CAAAAAX38YQAAAAOe+0AAAAAVv+kwAAAAJ9/GEAAAAUvukwAAAAKN/GEAAAAVvtgwAAAAOd6kEAAAAUi6YgAAAA=="],"+":[24,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASIQAAAAAAAAAAAAFGYxAAAAAAAAAAAAJrthAAAAAAAAAAAAJ91yAAAAAAAAAAAAJ91yAAAAAAAAAAAAJ91yAAAAAAAAAAAAJ91yAAAAAAAAAAAAJ91yAAAAAAAAAAAAJ91yAAAAAAATREREWe2VREREMQA4u7u7zf7cu7u7gwBL////////////tAA4qqqqve7bqqqqgwATMzMzWd2VMzMzIQAAAAAAJ91yAAAAAAAAAAAAJ91yAAAAAAAAAAAAJ91yAAAAAAAAAAAAJ91yAAAAAAAAAAAAJ91yAAAAAAAAAAAAJ91yAAAAAAAAAAAAJrthAAAAAAAAAAAAE2YxAAAAAAAAAAAAAREQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],"°":[16,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAREQAAAAAAE1ZlMQAAAAJZvMuVIAAAFay6q8pRAAA5yVM1nJMAAWu1EAFbthACfIIAADnHIAKMggAAKMggAXyTAAA6xxABW8cxE3y0EAAozIZovHIAABOLzMy4MAAAATaKqGMQAAAAASMyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="],"#":[13,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABEQAAAAABIyAAAAAAFGQQABIhAldBAAJVICaFEAA3cxJoUQAUiDEmhRABSHMCaFEAA4cwJoUgADhzAmlzEAOHMTe6dABIhDat23AUmois7tgTe9zN7/2Tat7u///Za9/////siN7////slZ3//+7slSnf/su8piCN7shnmVEGrMlCN4UQJYqDEmhRACWXICaFEAFIcgJoUQAUhyAmhRABSHMSeXMQFIcxOLp0AUmFRr3bcBWrmb3/2BN83d7//ZSL7////9h77////+t43////+yEnv/+7uyEGd/9uqumIIzut1aJUQSJlzI1YxA="],"b":[11,"hyAAAAAKkwAAAACpMAAAAAqTAAAAAKkwAAAACpMAAAAAqTAAAAAKkwAAAACpMAAAAAqTAAAAAKkwAAAACpMAAAAAqTAAAAAKkwAAAACpMAAAAAqTAAAAAKkwAAAACpMAAAAAqTARERELtkRWZlO9uqvMu4vu3Lze7b64ZXvv+7YxEnz/ujAAFb77kwABa/+5MAAnz/uTABSe/rkwAmz+u5MBWu7HuTFJ3sg7kzjOyEG6V723MQvJq5UhAM7LhBAADOtzEAAAumIQAAAHUgAAAAAhAAAAAAAAAAAAAA=="]};
+// g: grijswaarden (0 = zwart), W×H. Geeft [{t, x, y, w, h, s}] met y = onderkant van de letters
+const SCAN_SUF = ['', 'm', '7', 'm7', 'maj7', 'maj', 'sus', 'sus4', 'sus2', '7sus', '7sus4', '2', '4', '5', '6', '9', 'm6', 'm9', 'add9', 'add2', 'dim', 'dim7', 'aug', '+', '°', 'm7b5', 'maj9', '7b9', '4sus', '11', '13', 'm11', 'm4', 'm2'];
+let scanT = null;
+function scanGlyphs() {
+  if (scanT) return scanT; scanT = {};
+  for (const [k, [w, b]] of Object.entries(SCAN_LETTERS)) {
+    const s = atob(b), a = new Float32Array(w * 40); for (let i = 0; i < w * 40; i++) a[i] = (s.charCodeAt(i >> 1) >> (i & 1 ? 0 : 4) & 15) / 15;
+    scanT[k] = { w, a };
+  }
+  return scanT;
+}
+function scanBlur(a, w) { // een beetje onscherp, dan maakt een pixel verschil niet uit
+  const o = new Float32Array(a.length);
+  for (let y = 0; y < 40; y++) for (let x = 0; x < w; x++) {
+    let s = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (x + i >= 0 && x + i < w && y + j >= 0 && y + j < 40) s += a[(y + j) * w + x + i] * (i ? 1 : 2) * (j ? 1 : 2);
+    o[y * w + x] = s / 16;
+  }
+  return o;
+}
+function scanStaves(g, W, H) {
+  const sw = Math.max(24, Math.round(W / 34)), hits = [];
+  // De lijnen van een scan zijn dun en soms bleek: met verschillende grenzen kijken en alles samennemen
+  for (let x0 = 0; x0 + sw <= W; x0 += sw) for (const dark of [170, 200, 220]) {
+    const lines = []; let st = -1;
+    for (let y = 0; y < H; y++) {
+      let n = 0; if (y < H - 1) for (let x = x0, o = y * W; x < x0 + sw; x++) if (g[o + x] < dark || g[o + x + W] < dark) n++;
+      if (n > sw * 0.8) { if (st < 0) st = y; } else if (st >= 0) { if (y - st <= 9) lines.push((st + y) / 2); st = -1; }
+    }
+    for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+      const d = lines[j] - lines[i]; if (d < 6) continue; if (d > W / 40) break;
+      const at = [2, 3, 4].map(k => lines.find(v => Math.abs(v - lines[i] - d * k) < d * 0.18)); if (at.some(v => v === undefined)) continue;
+      const x = x0 + sw / 2, y = lines[i]; if (!hits.some(h => h.x === x && Math.abs(h.y - y) < d * 0.4)) hits.push({ x, y, d: (at[2] - y) / 4 });
+      break;
+    }
+  }
+  const staves = [];
+  for (const h of hits) {
+    const s = staves.find(s => { const l = s[s.length - 1]; return h.x > l.x && h.x - l.x < W / 3 && Math.abs(h.y - l.y) < h.d && Math.abs(h.d - l.d) < h.d * 0.2; });
+    if (s) s.push(h); else staves.push([h]);
+  }
+  // Een scheve scan geeft soms twee halve balken: samenvoegen. Een streep vlak boven de balk geeft er soms een verschoven balk bij: weg.
+  staves.sort((a, b) => b.length - a.length);
+  const line = s => { const n = s.length, mx = s.reduce((a, h) => a + h.x, 0) / n, my = s.reduce((a, h) => a + h.y, 0) / n, k = n < 4 ? 0 : s.reduce((a, h) => a + (h.x - mx) * (h.y - my), 0) / s.reduce((a, h) => a + (h.x - mx) ** 2, 0); return { k, at: x => my + k * (x - mx) }; };
+  const keep = [];
+  for (const s of staves) {
+    const m = s[s.length >> 1], o = keep.find(o => Math.abs(line(o).at(m.x) - m.y) < 3.5 * m.d);
+    if (!o) { if (s.length >= 4) keep.push(s); } else if (Math.abs(line(o).at(m.x) - m.y) < 0.7 * m.d) o.push(...s);
+  }
+  const x0 = Math.min(...hits.map(h => h.x)) - sw, x1 = Math.max(...hits.map(h => h.x)) + sw;
+  if (!keep.length) return [];
+  // Het hele blad staat even scheef: één helling voor alle balken, en de middelste waarde zodat een uitschieter niets doet
+  const med = l => l.sort((a, b) => a - b)[l.length >> 1], k = med(keep.filter(s => s.length >= keep[0].length / 2).flatMap(s => { const t = [...s].sort((a, b) => a.x - b.x), q = t.length >> 1; return t.slice(q).map((h, i) => (h.y - t[i].y) / (h.x - t[i].x || 1)); }));
+  return keep.map(s => { const c = med(s.map(h => h.y - k * h.x)); return { top: x => c + k * x, d: med(s.map(h => h.d)), x0, x1, y: c + k * W / 2 }; }).sort((a, b) => a.y - b.y);
+}
+// losse vormen (letters) in een strook boven een balk
+function scanShapes(g, W, x0, y0, x1, y1) {
+  const w = x1 - x0, h = y1 - y0, seen = new Uint8Array(w * h), out = [], st = [];
+  for (let i = 0; i < w * h; i++) {
+    if (seen[i] || g[(y0 + (i / w | 0)) * W + x0 + i % w] >= 150) continue;
+    let a = w, b = h, c = 0, d = 0, n = 0; st.push(i); seen[i] = 1;
+    while (st.length) {
+      const p = st.pop(), px = p % w, py = p / w | 0; n++; if (px < a) a = px; if (px > c) c = px; if (py < b) b = py; if (py > d) d = py;
+      for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+        const qx = px + k, qy = py + j; if (qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
+        const q = qy * w + qx; if (!seen[q] && g[(y0 + qy) * W + x0 + qx] < 150) { seen[q] = 1; st.push(q); }
+      }
+    }
+    if (n > 12) out.push({ x: x0 + a, y: y0 + b, w: c - a + 1, h: d - b + 1, n });
+  }
+  return out;
+}
+// Eén woord lezen. (x, top) = linkerbovenhoek van de eerste letter, cap = hoogte van een hoofdletter
+function scanWord(g, W, H, G, x, top, cap, rootOnly) {
+  const k = cap / 28, w = rootOnly ? 30 : 190, raw = new Float32Array(w * 40);
+  for (let j = 0; j < 40; j++) for (let i = 0; i < w; i++) {
+    const fx = x + (i - 2) * k, fy = top + (j - 6) * k, ix = Math.floor(fx), iy = Math.floor(fy); if (ix < 0 || iy < 0 || ix + 1 >= W || iy + 1 >= H) continue;
+    const u = fx - ix, v = fy - iy, o = iy * W + ix, c = (g[o] * (1 - u) + g[o + 1] * u) * (1 - v) + (g[o + W] * (1 - u) + g[o + W + 1] * u) * v;
+    raw[j * w + i] = Math.min(1, Math.max(0, (205 - c) / 110));
+  }
+  const I = scanBlur(raw, w), col = new Float32Array(w + 1);
+  for (let i = 0; i < w; i++) for (let j = 0; j < 40; j++) col[i] += I[j * w + i];
+  const cache = new Map();
+  const fit = (c, x) => { // verschil en totaal van een letter op plek x
+    const id = c + x; let r = cache.get(id); if (r) return r;
+    const t = G[c]; let df = 0, sm = 0; for (let j = 0; j < 40; j++) for (let i = 0; i < t.w; i++) { const a = x + i < w && x + i >= 0 ? I[j * w + x + i] : 0, b = t.a[j * t.w + i]; df += Math.abs(a - b); sm += a + b; }
+    cache.set(id, r = [df, sm]); return r;
+  };
+  const roots = 'ABCDEFG'.split(''); let beam = [];
+  for (const r of roots) for (let i = 1; i <= 3; i++) { const [d, s] = fit(r, i); beam.push({ t: r, x: i + G[r].w, d, s, r: 1 - d / s }); }
+  beam.sort((a, b) => b.r - a.r); if (rootOnly) return beam[0];
+  // waar houdt het woord op: een leeg stuk van ruim een derde letterhoogte
+  let end = w, run = 0; for (let i = 6; i < w; i++) { if (col[i] < 0.9) { if (++run >= 11) { end = i - 10; break; } } else run = 0; }
+  if (end === w) return null;
+  const done = []; const allowed = p => { // welke tekens mogen hierna
+    const m = p.match(/^[A-G]([#b]?)(.*?)(\/(?:[A-G][#b]?)?)?$/); const o = new Set();
+    if (m[3]) { if (m[3] === '/') roots.forEach(c => o.add(c)); else if (m[3].length === 2) { o.add('#'); o.add('b'); } return o; }
+    if (!m[1] && !m[2]) { o.add('#'); o.add('b'); }
+    for (const s of SCAN_SUF) if (s.length > m[2].length && s.startsWith(m[2])) o.add(s[m[2].length]);
+    if (SCAN_SUF.includes(m[2])) o.add('/');
+    return o;
+  };
+  beam = beam.filter(b => b.r > 0.45).slice(0, 8);
+  while (beam.length) {
+    const next = [];
+    for (const b of beam) {
+      if (b.x >= end - 5) { let d = b.d, s = b.s; for (let i = b.x; i < end; i++) { d += col[i]; s += col[i]; } const m = b.t.match(/^[A-G][#b]?([^/]*)/); if (SCAN_SUF.includes(m[1]) && !b.t.endsWith('/')) done.push({ t: b.t, s: 1 - d / s, end: b.x }); }
+      if (b.x > end + 4) continue;
+      for (const c of allowed(b.t)) if (G[c]) for (let gap = -2; gap <= 7; gap++) {
+        const nx = b.x + gap; if (nx + G[c].w > end + 5) continue; const [d, s] = fit(c, nx); let u = 0; for (let i = b.x; i < nx; i++) u += col[i];
+        next.push({ t: b.t + c, x: nx + G[c].w, d: b.d + d + u, s: b.s + s + u, r: 0 });
+      }
+    }
+    next.forEach(b => { b.r = 1 - b.d / b.s; }); next.sort((a, b) => b.r - a.r);
+    const seen = new Set(); beam = next.filter(b => { const i = b.t + (b.x >> 1); return b.r > 0.45 && !seen.has(i) && seen.add(i); }).slice(0, 40);
+  }
+  done.sort((a, b) => b.s - a.s); const best = done[0]; if (!best) return null;
+  const alt = done.find(d => d.t !== best.t);
+  return { t: best.t, s: best.s, m: best.s - (alt ? alt.s : 0), alt: alt?.t, w: (best.end - 2) * k };
+}
+// pause() geeft het scherm tussendoor de ruimte en stopt het lezen als het niet meer nodig is
+async function scanChords(g, W, H, pause) {
+  const G = scanGlyphs(), staves = scanStaves(g, W, H), cand = [];
+  await pause();
+  for (const [si, s] of staves.entries()) {
+    const x0 = Math.max(0, Math.round(s.x0 - s.d * 2)), x1 = Math.min(W, Math.round(s.x1 + s.d * 2)), lo = Math.min(s.top(x0), s.top(x1)), hi = Math.max(s.top(x0), s.top(x1));
+    const y0 = Math.max(0, Math.round(lo - s.d * 6.5)), y1 = Math.min(H, Math.round(hi - 1)); if (y1 - y0 < s.d * 2) continue;
+    const all = scanShapes(g, W, x0, y0, x1, y1);
+    for (const c of all) {
+      const up = s.top(c.x) - c.y; // hoe ver boven de balk
+      if (c.h < s.d * 1.6 || c.h > s.d * 4.2 || c.w < s.d * 0.7 || up < s.d * 2 || up > s.d * 6.4) continue;
+      if (all.some(o => o !== c && o.h > s.d * 0.9 && o.h < s.d * 3 && o.w > 3 && o.x < c.x && o.x + o.w > c.x - s.d * 0.7 && Math.abs(o.y + o.h - c.y - c.h) < s.d * 0.6)) continue; // midden in een woord
+      let best = null; for (const cap of [1.7, 1.85, 2, 2.15].map(k => k * s.d)) for (let dy = -1; dy <= 9; dy += 2) { const r = scanWord(g, W, H, G, c.x, c.y + dy * cap / 28, cap, true); if (!best || r.r > best.r) best = { ...r, cap, dy }; }
+      if (best.r > 0.55) cand.push({ ...best, c, s, si });
+      await pause();
+    }
+  }
+  if (!cand.length) return [];
+  const good = cand.filter(c => c.r > 0.75).map(c => c.cap / c.s.d).sort((a, b) => a - b), cr = good[good.length >> 1] || 2.1, list = [];
+  for (const { c, s, si, dy: dy1 } of cand) {
+    await pause();
+    let best = null, cap = cr * s.d;
+    let dy0 = 0, top = 0; const base = cap;
+    for (const f of [0.92, 0.96, 1, 1.04, 1.08]) for (let dy = dy1 - 2; dy <= dy1 + 2; dy++) { const r = scanWord(g, W, H, G, c.x, c.y + dy * base * f / 28, base * f, true).r; if (r > top) { top = r; dy0 = dy; cap = base * f; } }
+    if (top < 0.6) continue;
+    for (let dy = dy0 - 1; dy <= dy0 + 1; dy++) { const r = scanWord(g, W, H, G, c.x, c.y + dy * cap / 28, cap); if (r && (!best || r.s > best.s)) best = { ...r, top: c.y + dy * cap / 28 }; }
+    if (!best) continue;
+    list.push({ t: best.t, s: best.s, m: best.m, alt: best.alt, x: c.x, y: best.top + cap, w: best.w, h: cap, si, off: (s.top(c.x) - best.top - cap) / s.d });
+  }
+  // binnen een balk staan de akkoorden op dezelfde hoogte; wat in een ander woord valt of te slecht lijkt gaat weg
+  const out = [];
+  staves.forEach((_, si) => {
+    const l = list.filter(c => c.si === si), w = l.filter(c => c.s > 0.7), o = (w.length ? w : l).map(c => c.off).sort((a, b) => a - b), mid = o[o.length >> 1];
+    for (const c of l.sort((a, b) => b.s - a.s)) if (c.s > 0.6 && Math.abs(c.off - mid) < 0.6 && !out.some(p => p.si === si && c.x < p.x + p.w + cr * 3 && p.x < c.x + c.w)) out.push(c);
+  });
+  return out;
+}
+const SCAN_V = 1, SCAN_SURE = 0.78;
+let scanWant = [], scanBusy = Promise.resolve(); // alleen lezen voor het lied dat open is (en het volgende), één tegelijk
+function scanPages(id, pdf, a, b) {
+  const run = async () => {
+    const out = []; let t = performance.now();
+    const pause = async () => { if (performance.now() - t > 25) { await new Promise(r => setTimeout(r, scanWant[0] === id ? 0 : 30)); t = performance.now(); } /* het volgende lied mag wachten */ if (!scanWant.includes(id)) throw new Error('niet meer nodig'); };
+    await new Promise(r => setTimeout(r, 150)); // eerst het blad zelf laten tekenen
+    for (let p = a; p <= b; p++) {
+      await pause();
+      const page = await pdf.getPage(p), v = page.getViewport({ scale: 1 }), z = Math.min(300 / 72, Math.sqrt(12e6 / (v.width * v.height))), vp = page.getViewport({ scale: z });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); const W = c.width, H = c.height, x = c.getContext('2d', { willReadFrequently: true });
+      await page.render({ canvasContext: x, viewport: vp }).promise; page.cleanup();
+      const px = x.getImageData(0, 0, W, H).data, g = new Uint8Array(W * H); for (let i = 0; i < g.length; i++) g[i] = (px[4 * i] * 77 + px[4 * i + 1] * 150 + px[4 * i + 2] * 29) >> 8;
+      c.width = c.height = 0;
+      for (const r of await scanChords(g, W, H, pause)) if (isChord(r.t)) { const h = r.h / z / 0.716; out.push({ p, t: r.t, sure: r.s >= SCAN_SURE, x: r.x / z, y: r.y / z, w: r.w / z, h, up: h * 0.95, low: r.t.includes('#') ? 0 : h * 0.12 }); }
+    }
+    return out;
+  };
+  return scanBusy = scanBusy.catch(() => { }).then(run);
+}
 // Geeft { pages: Map(blad → akkoorden), key, notes, odd, list } of null als er geen akkoorden te vinden zijn
-const SHEET_CH = new Map();
+const SHEET_CH = new Map(), sheetId = song => song.pdfId + ':' + (song.pages || []).join('-');
 function sheetChords(song) {
-  const id = song.pdfId + ':' + (song.pages || []).join('-');
+  const id = sheetId(song);
   if (!SHEET_CH.has(id)) {
     if (SHEET_CH.size > 40) SHEET_CH.delete(SHEET_CH.keys().next().value);
     SHEET_CH.set(id, findSheetChords(song).catch(e => { console.warn(e); SHEET_CH.delete(id); return null; }));
@@ -1552,7 +1736,17 @@ async function findSheetChords(song) {
     const good = new Set([...byKey].filter(([, l]) => l.length === max || (l.length >= 2 && l.some(c => c.t.length > 1))).map(([k]) => k));
     const list = [];
     for (const [p, l] of pages) { const keep = l.filter(c => good.has(c.k)).sort((x, y) => y.y - x.y || x.x - y.x); pages.set(p, keep); list.push(...keep); }
-    if (list.length < 3) return null;
+    if (list.length < 3) {
+      if (b - a > 7) return null;
+      const id = sheetId(song), part = a + '-' + b; let found = f.scan?.[part]?.v === SCAN_V && f.scan[part].list;
+      if (!found) { // onthouden bij het bestand, dan is het er de volgende keer meteen
+        found = await scanPages(id, pdf, a, b); const now = await DB.get('files', song.pdfId); if (now) await DB.put('files', { ...now, scan: { ...now.scan, [part]: { v: SCAN_V, list: found } } }).catch(e => console.warn(e)); // opslag vol: dan alleen nu
+      }
+      const sure = found.filter(c => c.sure); if (!sure.length || sure.length < found.length / 2) return null;
+      const by = new Map(); for (const c of found) { if (!by.has(c.p)) by.set(c.p, []); by.get(c.p).push({ ...c, view: true, font: 'Arial, Helvetica, sans-serif' }); }
+      const names = [...sure].sort((x, y) => x.p - y.p || (Math.abs(x.y - y.y) > x.h ? x.y - y.y : x.x - y.x)).map(c => c.t);
+      return { pages: by, list: names, odd: sure.length < found.length, scan: true, key: guessKey(names), notes: true };
+    }
     return { pages, list: list.map(c => stripParen(c.t)), odd: list.some(c => c.odd), key: guessKey(list.map(c => stripParen(c.t))), notes: !looksLikeChords(await pdfDocText(pdf, a, b)) };
   } finally { pdf.destroy(); }
 }
@@ -1572,7 +1766,8 @@ function guessKey(chords) {
 }
 function paintChords(canvas, vp, list, steps, flat) {
   const g = canvas.getContext('2d'), z = vp.scale; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.textBaseline = 'alphabetic';
-  const at = list.map(c => { const [x, y] = vp.convertToViewportPoint(c.x, c.y); return { c, x, y, h: c.h * z, w: c.w * z }; });
+  for (const c of list) if (c.sure === false) { g.fillStyle = '#d97706'; g.font = `700 ${c.h * z * 0.8}px sans-serif`; g.fillText('?', (c.x + c.w) * z, (c.y - c.h * 0.35) * z); } // niet goed te lezen: laten staan
+  const at = list.filter(c => c.sure !== false).map(c => { const [x, y] = c.view ? [c.x * z, c.y * z] : vp.convertToViewportPoint(c.x, c.y); return { c, x, y, h: c.h * z, w: c.w * z }; });
   for (const { c, x, y, h, w } of at) { // eerst alles weghalen, dan pas schrijven
     const left = Math.max(0, x - h * 0.06), up = Math.max(0, y - Math.max(c.up * z * 0.8, h * 0.8)), px = g.getImageData(Math.round(left), Math.round(up), 1, 1).data;
     g.fillStyle = px[0] > 200 && px[1] > 200 && px[2] > 200 ? `rgb(${px[0]},${px[1]},${px[2]})` : '#fff';
@@ -3033,12 +3228,16 @@ function openViewer(ctx) {
 
   let baseKey = songKey(song);
   // Alleen een PDF: staan er akkoorden als letters op het blad, dan kunnen die op het blad zelf in een andere toon
-  let sheet = null;
-  const sheetWait = !hasText && !zang && song.pdfId && attachKind(song) === 'pdf' && mapOf(song) !== 'afspraken' ? sheetChords(song) : null;
+  let sheet = null, sheetBusy = false, sheetLate = false;
+  const onSheet = s => !(s.content || '').trim() && !zang && !!s.pdfId && attachKind(s) === 'pdf' && mapOf(s) !== 'afspraken';
+  const nextSong = pl && songById(pl.items[ctx.index + 1]?.songId), nextSheet = nextSong && onSheet(nextSong) ? nextSong : null;
+  scanWant = [onSheet(song) && sheetId(song), nextSheet && sheetId(nextSheet)].filter(Boolean);
+  const sheetWait = onSheet(song) ? sheetChords(song) : null;
   const sheetSteps = () => vs.steps - vs.capo;
   const paintSheet = async (c, vp, no) => {
     const st = sheetSteps(); if (!st) return;
-    const sh = await sheetWait, list = sh?.pages.get(no); if (!list?.length) return;
+    const sh = await Promise.race([sheetWait, new Promise(r => setTimeout(r, 500))]); if (sh === undefined) { sheetLate = true; return; } // het blad niet laten wachten op een scan
+    const list = sh?.pages.get(no); if (!list?.length) return;
     paintChords(c, vp, list, st, useFlat(keyAfter(song.key || sh.key, st)));
   };
   const shapeText = () => {
@@ -3073,11 +3272,12 @@ function openViewer(ctx) {
       ${CAN_FULL ? `<div class="grp"><button id="fs" title="Volledig scherm" aria-label="Volledig scherm">${ico('expand')}</button></div>` : ''}
       ${vs.steps && akk && !sheet ? `<div class="grp"><button id="keep" title="Deze toonsoort vast opslaan" style="font-size:14px">💾 ${pl ? 'Bewaard in playlist' : 'Opslaan in ' + esc(sound || 'deze toon')}</button></div>` : ''}
       ${shape && akk ? `<span class="muted" style="font-size:13px">grepen in ${esc(shape)}</span>` : ''}
-      ${sheet && sheetSteps() ? `<span class="muted" id="shInfo" style="font-size:13px">${[sheet.notes && vs.steps ? 'Let op: alleen de akkoorden veranderen, de noten niet' : 'Blauw = aangepast akkoord', sheet.odd ? 'Niet alle akkoorden herkend: kijk het na' : ''].filter(Boolean).join(' · ')}</span>` : ''}</div>
+      ${sheetBusy ? '<span class="muted" style="font-size:13px">Akkoorden zoeken…</span>' : ''}
+      ${sheet && sheetSteps() ? `<span class="muted" id="shInfo" style="font-size:13px">${[sheet.notes && vs.steps ? 'Let op: alleen de akkoorden veranderen, de noten niet' : 'Blauw = aangepast akkoord', sheet.odd ? (sheet.scan ? 'Oranje ? = niet goed te lezen' : 'Niet alle akkoorden herkend: kijk het na') : sheet.scan ? 'Gelezen van een scan: kijk het na' : ''].filter(Boolean).join(' · ')}</span>` : ''}</div>
       ${vs.drawing ? inkBarHtml() : ''}`;
     const on = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
     on('tDown', () => setSteps(vs.steps - 1)); on('tUp', () => setSteps(vs.steps + 1));
-    const cp = $('#capo'); if (cp) cp.onchange = async e => { vs.capo = +e.target.value; song.capo = vs.capo; await saveSong(song); toTextIfChanged(); drawAll(); };
+    const cp = $('#capo'); if (cp) cp.onchange = async e => { vs.capo = +e.target.value; song.capo = vs.capo; await saveSong(song); toTextIfChanged(); drawKey(); };
     on('fDown', () => { S.settings.font = Math.max(12, S.settings.font - 2); saveSettings(); });
     on('fUp', () => { S.settings.font = Math.min(48, S.settings.font + 2); saveSettings(); });
     on('chT', () => { vs.chords = !vs.chords; drawAll(); });
@@ -3117,7 +3317,7 @@ function openViewer(ctx) {
   const setSteps = async n => {
     vs.steps = n; if (vs.steps > 6) vs.steps -= 12; if (vs.steps < -6) vs.steps += 12;
     if (item) { item.transpose = vs.steps; await savePlaylist(pl); }
-    toTextIfChanged(); drawAll();
+    toTextIfChanged(); drawKey();
   };
   const drawBody = () => {
     const body = $('#body');
@@ -3136,12 +3336,18 @@ function openViewer(ctx) {
     if (item) bindAfsBlock(body, pl, ctx.index, () => { const b = $('#metroBtn'); if (b) b.innerHTML = METRO_ICON + (afsTempo() || song.tempo ? ' ' + esc(afsTempo() || song.tempo) : ''); });
   };
   const openPostit = () => postitDialog(song, drawBody);
-  const drawAll = () => {
-    const top = sheet ? window.scrollY : 0; drawBar(); drawBody();
-    if (top) $('#pages')?.addEventListener('laid', () => window.scrollTo(0, top), { once: true }); // op dezelfde plek in het blad blijven
-  };
+  const drawAll = () => { drawBar(); drawBody(); };
+  const drawKey = () => { const el = sheet && vs.mode === 'pdf' && $('#pages'); if (!el) return drawAll(); drawBar(); if (el.redraw) el.redraw(); else el.addEventListener('laid', () => el.redraw?.(), { once: true }); };
   drawAll();
-  sheetWait?.then(sh => { if (alive && sh) { sheet = sh; baseKey ||= sh.key; drawBar(); } });
+  if (sheetWait) {
+    const t = setTimeout(() => { if (alive) { sheetBusy = true; drawBar(); } }, 700); // een scan lezen duurt even
+    sheetWait.then(sh => {
+      clearTimeout(t); if (!alive) return;
+      const busy = sheetBusy; sheetBusy = false;
+      if (sh) { sheet = sh; baseKey ||= sh.key; } if (sh && sheetLate) drawKey(); else if (sh || busy) drawBar();
+      if (nextSheet) sheetChords(nextSheet); // het volgende lied alvast
+    });
+  }
   if (vs.lyrWait) lyricsFromPdf(song).then(t => {
     if (!alive) return;
     vs.lyrWait = false; lyr = t; vs.mode = t ? 'text' : 'pdf'; // geen akkoordenblad (bijv. bladmuziek): gewoon de PDF
@@ -3595,6 +3801,7 @@ const MANUAL = [
     <li><b>− G +</b>: transponeren, een halve toon omlaag of omhoog.</li>
     <li><b>Capo</b>: kies de capo. De knop wordt <b>geel</b> zolang er een capo op staat, en de akkoorden passen zich aan. Het lied onthoudt de capo.</li>
     <li><b>Bladmuziek of alleen een PDF?</b> Dan zet de app de nieuwe akkoorden <b>in blauw</b> op het blad. De <b>noten</b> veranderen niet mee: met een capo klopt alles, in een andere toonsoort kloppen alleen de akkoorden. De gekozen toon wordt bewaard in een playlist.</li>
+    <li><b>Een scan</b>, zoals Op toon hoogte? De app leest de akkoorden boven de notenbalken zelf. De eerste keer duurt dat een paar tellen (<b>Akkoorden zoeken…</b>). Een <b>oranje vraagteken</b> betekent: niet goed te lezen, dit akkoord is niet aangepast. Loop een lied altijd even na voor je het in de dienst gebruikt.</li>
     <li><b>A− A+</b>: letters kleiner of groter.</li>
     <li><b>Akk</b>: akkoorden tonen of verbergen.</li>
     <li><b>Pen</b>: schrijven op het blad (zie <i>Schrijven met je stylus</i>).</li>
@@ -3606,7 +3813,7 @@ const MANUAL = [
     <li>Getransponeerd? Met <b>💾 Opslaan in …</b> bewaar je de nieuwe toonsoort vast.</li>
     <li>Tik op een akkoord in de tekst om te zien hoe je het speelt.</li>
     <li>Rechtsboven: 🗒️ <b>post-it</b> bij het lied, en ✏️ <b>Bewerken</b> (titel, nummer, toonsoort, tempo, maatsoort, labels en map).</li>
-    <li>Zie je geen knoppen voor toonsoort, capo en <b>Akk</b>? Dan staan er geen leesbare akkoorden op het blad, bijv. bij een foto of scan. Lukt het niet bij een PDF met akkoorden? Probeer <b>✏️ Bewerken → Tekst uit PDF halen</b>. Voor alle liederen tegelijk: <b>Meer → Akkoorden uit PDF's halen</b>.</li></ul>`],
+    <li>Zie je geen knoppen voor toonsoort, capo en <b>Akk</b>? Dan kan de app geen akkoorden op het blad vinden, bijv. bij een foto of een scan zonder notenbalken. Lukt het niet bij een PDF met akkoorden? Probeer <b>✏️ Bewerken → Tekst uit PDF halen</b>. Voor alle liederen tegelijk: <b>Meer → Akkoorden uit PDF's halen</b>.</li></ul>`],
   ['✍️', 'Schrijven met je stylus', `<ul>
     <li>Tik in een lied op de <b>pen</b>. Er verschijnt een balk met gereedschap.</li>
     <li>Kies <b>pen</b>, <b>markeerstift</b> of <b>gum</b>. De knop op je S Pen werkt ook als gum.</li>
