@@ -2164,14 +2164,38 @@ function netSteps(u, label, why, opened) {
     <p style="margin-top:0">${NET_WHY[why]}</p>
     <ol style="margin:0 0 12px;padding-left:22px;line-height:1.5">
       <li>${opened ? 'Het adres opent in een nieuw tabblad.' : 'Tik op <b>Openen in een tabblad</b>.'} Log daar in als dat nodig is. Liedboek ziet je wachtwoord niet.</li>
-      <li>Download de bestanden die je wilt hebben.</li>
-      <li>Kom terug en tik op <b>Gedownloade bestanden kiezen</b>.</li></ol>
+      <li>Download een lied of een hele map. Een map wordt één <b>zip-bestand</b>. <b>Niet uitpakken:</b> dat doet Liedboek zelf.</li>
+      <li>Kom terug naar Liedboek en tik op <b>Gedownloade bestanden kiezen</b>. Daarna kies je in welke map de liederen komen.</li></ol>
     ${netLink(u, 'sec block', '🌐 Openen in een tabblad ↗')}
     <button class="btn block" id="netPick">📂 Gedownloade bestanden kiezen</button>
     ${netHasLogin(u) ? '<p class="muted" style="font-size:13px">Dit adres is niet bewaard: er staat een gebruikersnaam of wachtwoord in.</p>' : ''}
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
-  $('#netPick', m).onclick = async () => { const files = await pickFiles(''); if (files.length) importDialog(files); }; // niets gekozen: de uitleg blijft staan
+  m.dataset.net = '1'; bindNetPick(m);
+  if (opened) netLeave(u, label);
+  $('#netTab', m).onclick = () => netLeave(u, label);
 }
+function bindNetPick(m) { $('#netPick', m).onclick = async () => { const files = await pickFiles(''); if (files.length) importDialog(files); }; } // niets gekozen: het venster blijft staan
+// Onthoudt dat je naar de site bent, ook als Android Liedboek intussen afsluit. Bij terugkomst vraagt Liedboek meteen naar de download.
+const NET_WAIT = 'liedboek-download';
+function netLeave(u, label) { try { localStorage.setItem(NET_WAIT, JSON.stringify({ url: netHasLogin(u) ? '' : u.href, label, at: Date.now() })); } catch (e) { console.warn(e); } }
+function netForget() { try { localStorage.removeItem(NET_WAIT); } catch { } }
+function netReturn() {
+  if (document.visibilityState !== 'visible') return;
+  const open = $('#modalBg'); if (open && !open.dataset.net) return; // er staat iets anders open: niet storen
+  let w = null; try { w = JSON.parse(localStorage.getItem(NET_WAIT)); } catch { }
+  if (!w) return; netForget();
+  if (!(Math.abs(Date.now() - w.at) < 36e5)) return; // langer dan een uur geleden
+  const { u } = netUrl(w.url || ''), label = String(w.label || 'de site');
+  const m = modal(`<h2>Klaar met downloaden?</h2>
+    <p style="margin-top:0">Kies wat je van <b>${esc(label)}</b> hebt gedownload. Daarna kies je in welke map de liederen komen.</p>
+    <button class="btn block" id="netPick">📂 Gedownloade bestanden kiezen</button>
+    <p class="muted" style="font-size:13px">Een hele map is één <b>zip-bestand</b>. Kies dat gewoon: uitpakken hoeft niet. Zie je het niet? Tik op <b>☰ → Downloads</b>.</p>
+    ${u ? netLink(u, 'sec block', '🌐 Nog niet, terug naar de site ↗') : ''}
+    <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
+  m.dataset.net = '1'; bindNetPick(m);
+  if (u) $('#netTab', m).onclick = () => netLeave(u, label);
+}
+document.addEventListener('visibilitychange', netReturn);
 function netFailed(u, name, label, why, save) {
   const m = modal(`<h2>${esc(label)}</h2><p style="margin-top:0">${NET_WHY[why]}</p>
     <p class="muted" style="font-size:13px;word-break:break-word">${esc(u.href)}</p>
@@ -2484,7 +2508,7 @@ VIEWS.songs = () => {
   draw();
 };
 VIEWS.inbox = async () => {
-  history.replaceState(null, '', '#/songs'); VIEWS.songs();
+  history.replaceState(null, '', '#/songs'); VIEWS.songs(); netForget();
   let items = []; try { items = await takeInbox(); } catch (e) { console.warn(e); }
   const files = items.filter(i => i.data).map(i => new File([i.data], i.name, { type: i.type }));
   const texts = items.filter(i => i.text).map(i => i.text);
@@ -3196,9 +3220,10 @@ const MANUAL = [
     <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip. Uit Google Drive: tik op <b>☰ → Google Drive</b>.</li>
     <li><b>Een hele map uit Drive:</b> open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.</li>
     <li><b>Hele map kiezen:</b> voor een map op je tablet of een USB-stick. Submappen worden labels.</li>
-    <li><b>Van een internetadres:</b> voor muziek op een server of website, bijv. Strato. Vul het adres in, download daar de bestanden en tik op <b>Gedownloade bestanden kiezen</b>. Liedboek onthoudt het adres. Weg ermee? Tik op de prullenbak.</li>
+    <li><b>Van een internetadres:</b> voor muziek op een server of website, bijv. Strato. Vul het adres in en download daar een lied of een hele map. Ga terug naar Liedboek en tik op <b>Gedownloade bestanden kiezen</b>. Een map wordt een <b>zip-bestand</b>: niet uitpakken, dat doet Liedboek zelf. Liedboek onthoudt het adres. Weg ermee? Tik op de prullenbak.</li>
     <li><b>Tekst plakken:</b> kopieer een lied met akkoorden (bijv. uit de Opwekking-app) en plak het.</li>
     <li><b>Uit WhatsApp of e-mail:</b> houd het bestand ingedrukt → <b>Delen</b> → <b>Liedboek</b>.</li>
+    <li><b>Uit de bestandsverkenner van je tablet:</b> selecteer de liederen of het zip-bestand → <b>Delen</b> → <b>Liedboek</b> (als de app geïnstalleerd is).</li>
     <li>Daarna kies je de map: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, OTH (Op toon hoogte) of Muzikale afspraken.</li>
     <li>Het Opwekking-nummer haalt de app uit de bestandsnaam. Bij een PDF met akkoorden haalt hij de tekst er ook uit, zodat je kunt transponeren.</li>
     <li><b>Eén PDF met meerdere liederen?</b> Vink bij toevoegen <i>Hier staan meerdere liederen in</i> aan. Of open het lied → ✏️ Bewerken → <b>Opknippen in losse liederen</b>.</li></ul>`],
@@ -4241,7 +4266,7 @@ VIEWS.more = async () => {
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Uit Google Drive:</b> tik op <b>Bestanden kiezen</b> en dan op <b>☰</b> (links bovenin) → <b>Google Drive</b>. <b>Een hele map uit Drive?</b> Open die map, tik op <b>⋮ → Alles selecteren</b> en daarna op <b>Selecteren</b>. Daarna kies je in welke map ze komen: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, OTH (Op toon hoogte) of Muzikale afspraken.</p>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Hele map kiezen</b> is voor een map op je tablet of een USB-stick (een map in Google Drive kan Android niet als geheel kiezen). Submappen worden labels, bijv. <i>kerst</i>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p>
-      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van een internetadres:</b> voor muziek op een server of website, bijv. Strato. Vul het adres in en log in op de site zelf. Download de bestanden en kies ze daarna in Liedboek. Een link naar een bestand haalt Liedboek meteen op, als dat mag van de server.</p>
+      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van een internetadres:</b> voor muziek op een server of website, bijv. Strato. Vul het adres in en log in op de site zelf. Download daar een lied of een hele map, ga terug naar Liedboek en kies je download. Een map wordt een zip-bestand: dat hoef je niet uit te pakken. Een link naar een bestand haalt Liedboek meteen op, als dat mag van de server.</p>
       <p class="muted" style="font-size:13px;margin-bottom:0">Bestanden die er al in staan worden overgeslagen.</p></div>
     <div class="card"><h3>🎸 Gereedschap</h3>
       <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords"><span class="chordico">${chordIco(18)}</span> Akkoordenboek</a><button class="btn sec" id="metro">${METRO_ICON} Metronoom</button></div></div>
@@ -4381,7 +4406,7 @@ function setupDrop() {
   setupDrop();
   // Bestanden die via "Openen met" binnenkomen (Chrome op computer)
   if ('launchQueue' in window) launchQueue.setConsumer(async p => { if (!p.files?.length) return; importDialog(await Promise.all(p.files.map(h => h.getFile()))); });
-  route();
+  route(); netReturn();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
 })();
 </script>
