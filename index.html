@@ -1406,13 +1406,35 @@ function stripFooter(text) {
   const out = L.filter((_, i) => !drop.has(i)).join('\n');
   return out.replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '');
 }
-async function pdfToText(buf, range) {
+// Tekst ophalen bij Bewerken: een document in Muzikale afspraken als gewone tekst, tenzij er akkoorden in staan
+async function pdfSongText(song, buf, range) {
+  const t = await pdfToText(buf, range);
+  return mapOf(song) === 'afspraken' && !looksLikeChords(t) ? pdfToText(buf, range, true) : t;
+}
+async function pdfToText(buf, range, plain = false) {
   await loadPdfJs();
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
   // bij veel PDF's achter elkaar moet elk document weer worden vrijgegeven, anders loopt het geheugen vol
-  try { const [a, b] = clampRange(range, pdf.numPages); return await pdfDocText(pdf, a, b); } finally { pdf.destroy(); }
+  try { const [a, b] = clampRange(range, pdf.numPages); return await pdfDocText(pdf, a, b, plain); } finally { pdf.destroy(); }
 }
-async function pdfDocText(pdf, from, to) {
+// Eén regel uit een gewoon document (liturgie, afspraken). Sommige PDF's knippen woorden in losse stukjes ("Op" + "w 5" + "42 God").
+// Hier telt daarom de echte afstand: stukjes die elkaar raken horen bij hetzelfde woord, een groot gat is een nieuwe kolom (3 of meer spaties).
+function pdfPlainRow(items, minX, cw) {
+  let s = '', end = 0, last = 0;
+  for (const it of items) {
+    const x = it.transform[4], size = it.height || cw * 2, col = Math.min(200, Math.max(0, Math.round((x - minX) / cw)));
+    if (!s) s = ' '.repeat(col);
+    else if (x - end > Math.max(size, last) * 0.7) s += ' '.repeat(Math.max(3, col - s.length)); // Word laat tussen twee kolommen minstens 10,8 punt vrij
+    else if (x - end > Math.min(size, last) * 0.1 && !s.endsWith(' ') && !it.str.startsWith(' ')) s += ' '; // een spatie is minstens 0,2 × de lettergrootte
+    s += it.str; end = x + it.width; last = size;
+  }
+  return s;
+}
+// "1e couplet" met een kleine e omhoog: die hoort achter het cijfer waar hij tegenaan staat
+const pdfIsOrdinal = (it, r) => /^(?:e|de|ste|er|re|me|nd|rd|st|th)$/i.test(it.str) && r.items.some(p => /\d$/.test(p.str) && p.height > it.height * 1.2
+  && it.transform[5] >= r.y && it.transform[5] - r.y < p.height * 0.6 && Math.abs(it.transform[4] - p.transform[4] - p.width) < p.height * 0.1);
+// plain = gewone lopende tekst. Zonder plain blijft elk stukje op zijn eigen plek op de regel staan: nodig voor akkoorden boven de tekst.
+async function pdfDocText(pdf, from, to, plain = false) {
   const pages = [];
   for (let p = from; p <= to; p++) {
     const page = await pdf.getPage(p); const tc = await page.getTextContent();
@@ -1422,7 +1444,7 @@ async function pdfDocText(pdf, from, to) {
     const rows = [];
     for (const it of items) {
       const y = it.transform[5]; const tol = Math.max(2, (it.height || cw * 2) * 0.35);
-      let r = rows.find(r => Math.abs(r.y - y) < tol); if (!r) { r = { y, items: [] }; rows.push(r); } r.items.push(it);
+      let r = (plain && rows.find(r => pdfIsOrdinal(it, r))) || rows.find(r => Math.abs(r.y - y) < tol); if (!r) { r = { y, items: [] }; rows.push(r); } r.items.push(it);
     }
     rows.sort((a, b) => b.y - a.y);
     const minX = Math.min(...items.map(i => i.transform[4]));
@@ -1431,6 +1453,7 @@ async function pdfDocText(pdf, from, to) {
     rows.forEach((r, k) => {
       if (k > 0 && gaps[k - 1] > med * 1.7) lines.push('');
       r.items.sort((a, b) => a.transform[4] - b.transform[4]);
+      if (plain) { lines.push(pdfPlainRow(r.items, minX, cw).replace(/\s+$/, '')); return; }
       let s = '', lastEnd = null;
       for (const it of r.items) {
         const x = it.transform[4]; const col = Math.min(200, Math.max(0, Math.round((x - minX) / cw)));
@@ -2745,14 +2768,14 @@ Opmerking: {c: 2x spelen}</div>
     if (song.ink) song.ink.pdf = [];
     if (!song.title || song.title === 'Zonder titel') { const m = parseFileName(f.name); song.title = m.title; song.number = song.number || m.number; }
     if (kind === 'pdf' && !song.content.trim() && await confirmBox('Tekst ophalen?', 'Wil je proberen de akkoorden als tekst uit deze PDF te halen, zodat je kunt transponeren?', 'Ja', 'Nee')) {
-      try { song.content = await pdfToText(data); } catch (e) { toast('Lukte niet: ' + e.message); }
+      try { song.content = await pdfSongText(song, data); } catch (e) { toast('Lukte niet: ' + e.message); }
     }
     await saveSong(song); VIEWS.edit(song.id);
   };
   const pt = $('#pdfText'); if (pt) pt.onclick = async () => {
     if ($('#e_content').value.trim() && !await confirmBox('Tekst vervangen?', 'De huidige tekst wordt vervangen door de tekst uit de PDF.', 'Vervangen')) return;
     if (pagesBad()) return toast("Typ de pagina's zo: 3-4 (of laat het leeg)", 3500);
-    try { const f = await DB.get('files', song.pdfId); $('#e_content').value = await pdfToText(f.data, pagesIn()); toast('Tekst opgehaald – controleer even of de akkoorden goed staan'); } catch (e) { toast('Lukte niet: ' + e.message); }
+    try { const f = await DB.get('files', song.pdfId); $('#e_content').value = await pdfSongText(song, f.data, pagesIn()); toast('Tekst opgehaald – controleer even of de akkoorden goed staan'); } catch (e) { toast('Lukte niet: ' + e.message); }
   };
   const pd = $('#pdfDel'); if (pd) pd.onclick = async () => {
     if (!await confirmBox('Bestand verwijderen?', 'De PDF of foto wordt van dit lied verwijderd. De tekst blijft staan.', 'Verwijderen')) return;
@@ -3316,14 +3339,15 @@ function litDate(t) {
   return isNaN(dt) || dt.getMonth() !== m - 1 || dt.getDate() !== d ? '' : isoDate(dt);
 }
 async function litText(doc) {
-  if ((doc.content || '').trim()) return doc.content;
-  if (!doc.pdfId) return '';
+  const own = (doc.content || '').trim() ? doc.content : '', k = attachKind(doc);
+  // tekst die vanzelf uit de PDF kwam (uitgelijnd voor akkoorden) niet gebruiken, maar de PDF zelf lezen
+  if (!doc.pdfId || (own && !(doc.textFromPdf && k === 'pdf'))) return own;
   try {
-    const f = await DB.get('files', doc.pdfId), k = attachKind(doc); if (!f?.data) return '';
-    if (k === 'pdf') return await pdfToText(f.data, doc.pages);
+    const f = await DB.get('files', doc.pdfId); if (!f?.data) return own;
+    if (k === 'pdf') return await pdfToText(f.data, doc.pages, true) || own;
     if (k === 'word') return await docxToText(f.data);
   } catch (e) { console.warn(e); }
-  return ''; // een foto kunnen we niet lezen
+  return own; // een foto kunnen we niet lezen
 }
 async function liturgyPlaylist(doc, auto = false) {
   const text = await litText(doc), refs = litRefs(text);
@@ -3404,8 +3428,10 @@ async function liturgyPlaylist(doc, auto = false) {
       if (r.verses) verses.push(`${LIT_LABEL[r.b]} ${r.num}: ${r.verses}`);
     }
     const p = { id: uid(), name: $('#lName', m).value.trim() || doc.title || 'Playlist', date: $('#lDate', m).value, items, notes: verses.length ? 'Verzen:\n' + verses.join('\n') : '', created: Date.now(), fromDoc: doc.id };
-    await savePlaylist(p); closeModal(); toast('Playlist gemaakt ✔');
-    if (afsHasInfo(parseAfspraken(text))) goThen('#/playlist/' + p.id, () => setTimeout(() => afsprakenDialog(p, doc), 300));
+    const lvl = afsLevel(parseAfspraken(text));
+    await savePlaylist(p); closeModal();
+    toast('Playlist gemaakt ✔' + (lvl === 1 ? ' Staan er ook muzikale afspraken in? Tik dan op 📅 Afspraken inlezen.' : ''), lvl === 1 ? 6000 : 2400);
+    if (lvl === 2) goThen('#/playlist/' + p.id, () => setTimeout(() => afsprakenDialog(p, doc), 300));
     else go('#/playlist/' + p.id);
   };
 }
@@ -3415,11 +3441,13 @@ async function liturgyPlaylist(doc, auto = false) {
    met de regels eronder) en gekoppeld aan dat lied in de playlist. Je ziet altijd eerst wat er gevonden en veranderd is,
    en kiest zelf: er gebeurt nooit iets vanzelf. Een vorige versie blijft bewaard. */
 const AFS_FORM_TOK = /^(?:[A-F](?:\s*(?:intro|outro|instr\.?|instrumentaal|kort|half|\d))?|intro|outro|bridge|brug|refrein|couplet|vers|chorus|pre-?chorus|tag|coda|slot|einde|tussenspel|instrumentaal|solo|\d+\s*x\s*[A-F]?|[A-F]\s*\d*\s*x)$/i;
-const afsFormLine = l => { const t = l.trim().split(/\s*(?:[–—,→>|\/]|\s-\s)\s*/).filter(Boolean); return t.length >= 3 && t.every(x => AFS_FORM_TOK.test(x)) ? t.join(' – ') : ''; };
+// "Intro A – B – A" (zonder streepje na Intro) is hetzelfde als "Intro – A – B – A"
+const AFS_FORM_INTRO = /^(intro)\s*:?\s+(?=(?:[A-F]|refrein|couplet|vers|chorus)(?![\p{L}\d]))/iu;
+const afsFormLine = l => { const t = l.trim().replace(AFS_FORM_INTRO, '$1 – ').split(/\s*(?:[–—,→>|\/]|\s-\s)\s*/).filter(Boolean); return t.length >= 3 && t.every(x => AFS_FORM_TOK.test(x)) ? t.join(' – ') : ''; };
 const afsCaps = l => { const t = l.trim(); return t.length >= 4 && t.length <= 60 && /\p{Lu}{3}/u.test(t) && !/\p{Ll}/u.test(t) && !afsFormLine(t); };
 const AFS_SKIP = /\b(?:spelen|zingen)\b[^.\n]{0,30}\bniet\s+mee\b|\bniet\s+(?:mee\s*)?(?:spelen|zingen)\b|\bniet\s+meespelen\b/i;
 function afsKey(t) {
-  const m = String(t).match(/(?:\b[Tt]oonsoort|\b[Tt]oonaard|\b[Tt]oon|\b[Kk]ey|\bTOONSOORT|\bTOON)\s*:?\s*([A-G])(is|es|s|#|b|♯|♭)?(\s*(?:m(?!aj|e)|mineur|mol|klein)\b)?/);
+  const m = String(t).match(/(?:\b[Tt]oonsoort|\b[Tt]oonaard|\b[Tt]oon|\b[Kk]ey|\bTOONSOORT|\bTOON)\s*:?\s*([A-G])(is|es|s|#|b|♯|♭)?(\s*(?:m(?!aj|e)|mineur|mol|klein)\b)?(?!(?!m(?!\p{Ll})|maj|min|dur|sus|add)\p{Ll})/u); // niet: "Toon Bakker"
   if (!m) return '';
   const acc = { is: '#', '#': '#', '♯': '#', es: 'b', s: 'b', b: 'b', '♭': 'b' }[m[2] || ''] || '';
   const k = m[1] + acc + (m[3] ? 'm' : '');
@@ -3466,7 +3494,15 @@ function parseAfspraken(text) {
   }
   return out;
 }
-const afsHasInfo = p => p.blocks.some(b => b.text || b.key || b.bpm || b.form);
+// Staan er echte muzikale afspraken in? In een liturgie staat onder een lied vaak gewoon het volgende onderdeel (gebed, lezing, collecte).
+// 2 = ja: ergens een toon, tempo, volgorde of "niet meespelen", of bij de meeste liederen een losse aanwijzing ("2e couplet a capella").
+// 1 = misschien: maar bij een enkel lied een aanwijzing. 0 = nee.
+const AFS_HINT = /(?<!\p{L})(?:intro|outro|coda|refrein(?:en)?|chorus|couplet(?:ten)?|bridge|tussenspel|instrumentaal|a\s?cap+ella|capo|meespelen|invallen|piano|toetsen|gitaar|gitaren|basgitaar|drums?|cajon|percussie|viool|fluit|saxofoon|trompet|rustig|zachter|zachtjes|harder|voller|opbouw(?:en)?|langzamer|sneller|vertragen|herhal(?:en|ing)|\d\s?x)(?!\p{L})/iu;
+function afsLevel(p) {
+  if (p.blocks.some(b => b.key || b.bpm || b.form || b.skip)) return 2;
+  const txt = p.blocks.filter(b => b.text), hint = txt.filter(b => b.text.split('\n').some(l => AFS_HINT.test(l) && !litRefs(l).length)).length;
+  return !hint ? 0 : hint * 2 >= txt.length && (hint > 1 || txt.length === 1) ? 2 : 1;
+}
 const afsRefText = r => `${LIT_LABEL[r.b]} ${r.num}${r.verses ? ': ' + r.verses : ''}${r.title ? ' ' + r.title : ''}`;
 const afsFields = a => a ? { text: a.text || '', key: a.key || '', bpm: a.bpm || 0, form: a.form || '', section: a.section || '', skip: !!a.skip } : null;
 const afsSame = (a, b) => !!a && !!b && ['text', 'key', 'bpm', 'form', 'section', 'skip'].every(k => (a[k] || '') === (b[k] || ''));
@@ -3591,7 +3627,7 @@ function afsPlaylistsFor(doc, P, text = '') {
 // Vanuit het document (Muzikale afspraken): aan welke playlist koppelen?
 async function afsFromDoc(doc, auto = false) {
   const text = await litText(doc), P = parseAfspraken(text);
-  if (auto && !afsHasInfo(P)) return liturgyPlaylist(doc, true); // alleen een liturgie: dan een playlist maken, zoals altijd
+  if (auto && afsLevel(P) < 2) return liturgyPlaylist(doc, true); // alleen een liturgie: dan een playlist maken, zoals altijd
   if (!P.blocks.length) { if (!auto) toast('Geen liederen gevonden in dit document. Ik zoek naar kopjes zoals “Opw 252 …”.', 4000); return; }
   const fits = afsPlaylistsFor(doc, P, text), rest = S.playlists.filter(p => !fits.includes(p)).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 12);
   if (auto && !fits.length) return liturgyPlaylist(doc, true);
