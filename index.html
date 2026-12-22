@@ -1765,7 +1765,7 @@ async function importDialog(list) {
     ${mapChoiceHtml('oMap', def, mixed, 'Automatisch: met een Opwekking-nummer naar Opwekking Bladmuziek (tekst naar Opwekking Akkoorden). Zonder nummer naar Muziek (tekst naar OTH).')}
     ${onePdf ? `<label class="pick"><input type="checkbox" id="oSplit"><span>Hier staan <b>meerdere liederen</b> in: daarna opknippen in losse liederen</span></label>` : ''}
     ${plainNum ? `<label class="pick"><input type="checkbox" id="oOpw" checked><span>Een los nummer aan het begin van de bestandsnaam is een <b>Opwekking-nummer</b></span></label>` : ''}
-    ${kinds.pdf || onsong.length ? `<label class="pick"><input type="checkbox" id="oTxt" ${(kinds.pdf || 0) <= 20 && !onsong.length ? 'checked' : ''}><span>Akkoorden ook als tekst uit de PDF's halen, zodat je kunt transponeren${kinds.pdf > 20 || onsong.length ? ' (duurt bij veel bestanden een stuk langer)' : ''}</span></label>` : ''}
+    ${kinds.pdf || onsong.length ? `<label class="pick"><input type="checkbox" id="oTxt" checked><span>Akkoorden ook als tekst uit de PDF's halen, zodat je kunt transponeren${kinds.pdf > 20 || onsong.length ? ' (duurt bij veel bestanden een stuk langer)' : ''}</span></label>` : ''}
     <p class="muted" style="font-size:13px">Bestanden die er al in staan worden overgeslagen.${use.length + onsong.length > 50 ? ' Bij veel bestanden kan dit even duren: laat Liedboek open en het scherm aan.' : ''}</p>
     <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="oGo">Toevoegen</button></div>`);
   bindMapChoice(m, 'oMap');
@@ -1860,6 +1860,36 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
     ${R.skipped.length ? `<details><summary class="muted" style="cursor:pointer">Welke bestanden zijn overgeslagen?</summary><p class="muted" style="font-size:13px;word-break:break-word">${R.skipped.map(esc).join('<br>')}</p></details>` : ''}
     ${newDups ? `<p class="muted" style="font-size:13px">🧹 ${newDups === 1 ? 'Eén nieuw lied lijkt' : newDups + ' nieuwe liederen lijken'} op een lied dat er al in stond. Je kunt dat bekijken bij <a href="#/dubbel" style="color:var(--accent);text-decoration:underline">Dubbele liederen</a>; er wordt niets vanzelf weggehaald.</p>` : ''}
     <div class="actions">${R.lists.length === 1 ? `<a class="btn sec" href="#/playlist/${R.lists[0].id}">Playlist openen</a>` : ''}<button class="btn" data-close>OK</button></div>`));
+}
+// Liederen met alleen een PDF: de akkoorden er alsnog als tekst uithalen, zodat toonsoort en capo werken.
+// Alleen de tekst (en een lege toonsoort) wordt ingevuld. De PDF, playlists en aantekeningen blijven zoals ze zijn.
+const pdfOnlySongs = () => S.songs.filter(s => s.pdfId && attachKind(s) === 'pdf' && !(s.content || '').trim() && mapOf(s) !== 'afspraken');
+async function chordsFromPdfs() {
+  const todo = pdfOnlySongs(); if (!todo.length) return toast('Er zijn geen liederen met alleen een PDF ✔');
+  const setProg = progModal('Akkoorden ophalen…'), box = $('#modalBg'); let stop = false, done = 0, ok = 0; const none = [], bad = [];
+  $('#prog').insertAdjacentHTML('afterend', '<div class="actions"><button class="btn sec" id="cpStop">Stoppen</button></div>');
+  $('#cpStop').onclick = e => { stop = true; e.target.disabled = true; e.target.textContent = 'Stopt…'; };
+  await keepAwake();
+  try {
+    await loadPdfJs();
+    for (const s of todo) {
+      if (stop) break;
+      setProg(`${done + 1} van ${todo.length}: ${s.title}`, done / todo.length); done++;
+      const old = { content: s.content, textFromPdf: s.textFromPdf, key: s.key };
+      try {
+        const f = await DB.get('files', s.pdfId); if (!f?.data) throw new Error('bestand niet gevonden');
+        const t = await pdfToText(f.data, s.pages); if (!looksLikeChords(t)) { none.push(s.title); continue; }
+        s.content = t; s.textFromPdf = true; s.key ||= keyFromChord(firstChord(t)); await saveSong(s); ok++;
+      } catch (e) { console.warn(e); Object.assign(s, old); bad.push(s.title); }
+    }
+  } catch (e) { console.warn(e); if (box?.isConnected) closeModal(); return toast('Het lezen van PDF\'s lukt nu niet. Probeer het later nog eens.', 4000); }
+  finally { wakeLock?.release?.(); wakeLock = null; }
+  const list = (t, a) => a.length ? `<details><summary class="muted" style="cursor:pointer">${t}: ${nLied(a.length)}</summary><p class="muted" style="font-size:13px;word-break:break-word">${a.map(esc).join('<br>')}</p></details>` : '';
+  if (location.hash === '#/more') route();
+  modal(`<h2>${stop ? 'Gestopt' : 'Klaar ✔'}</h2>
+    <p style="margin-top:0">Bij <b>${nLied(ok)}</b> werken toonsoort en capo nu.${stop && done < todo.length ? ` Nog ${nLied(todo.length - done)} te gaan: tik later opnieuw op de knop.` : ''}</p>
+    ${list('Geen akkoorden gevonden (bladmuziek of scan)', none)}${list('Niet te lezen', bad)}
+    <div class="actions"><button class="btn" data-close>OK</button></div>`);
 }
 // Eén los bestand (of een bestand uit een zip) toevoegen
 async function importOne(it, hashes, R, opw, extract, map = 'auto') {
@@ -3227,7 +3257,7 @@ const MANUAL = [
     <li><b>Uit de bestandsverkenner van je tablet:</b> selecteer de liederen of het zip-bestand → <b>Delen</b> → <b>Liedboek</b> (als de app geïnstalleerd is).</li>
     <li>Daarna kies je de map: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, OTH (Op toon hoogte) of Muzikale afspraken. Alles wat je tegelijk toevoegt, komt in die map. Staat <b>Automatisch</b> erbij? Dan verdeelt de app ze zelf.</li>
     <li>Bestanden die er al in staan, slaat de app over. Op een computer kun je bestanden ook in het venster slepen.</li>
-    <li>Het Opwekking-nummer haalt de app uit de bestandsnaam. Bij een PDF met akkoorden haalt hij de tekst er ook uit, zodat je kunt transponeren. Bij meer dan 20 PDF's tegelijk staat dat uit: vink het dan zelf aan.</li>
+    <li>Het Opwekking-nummer haalt de app uit de bestandsnaam. Bij een PDF met akkoorden haalt hij de tekst er ook uit, zodat je kunt transponeren. Duurt dat te lang bij veel PDF's? Vink het dan uit en doe het later bij <b>Meer → Akkoorden uit PDF's halen</b>.</li>
     <li><b>Eén PDF met meerdere liederen?</b> Vink bij toevoegen <i>Hier staan meerdere liederen in</i> aan. Of open het lied → ✏️ Bewerken → <b>Opknippen in losse liederen</b>.</li>
     <li>Liederen zijn auteursrechtelijk beschermd: gebruik alleen wat je zelf hebt gekocht of mag gebruiken.</li></ul>`],
   ['🧹', 'Dubbele liederen en map leegmaken', `<ul>
@@ -3254,7 +3284,7 @@ const MANUAL = [
     <li>Getransponeerd? Met <b>💾 Opslaan in …</b> bewaar je de nieuwe toonsoort vast.</li>
     <li>Tik op een akkoord in de tekst om te zien hoe je het speelt.</li>
     <li>Rechtsboven: 🗒️ <b>post-it</b> bij het lied, en ✏️ <b>Bewerken</b> (titel, nummer, toonsoort, tempo, maatsoort, labels en map).</li>
-    <li>Zie je geen knoppen voor toonsoort, capo en <b>Akk</b>? Dan heeft het lied alleen een PDF of foto. Bij een PDF met akkoorden helpt <b>✏️ Bewerken → Tekst uit PDF halen</b>.</li></ul>`],
+    <li>Zie je geen knoppen voor toonsoort, capo en <b>Akk</b>? Dan heeft het lied alleen een PDF of foto. Bij een PDF met akkoorden helpt <b>✏️ Bewerken → Tekst uit PDF halen</b>. Voor alle liederen tegelijk: <b>Meer → Akkoorden uit PDF's halen</b>.</li></ul>`],
   ['✍️', 'Schrijven met je stylus', `<ul>
     <li>Tik in een lied op de <b>pen</b>. Er verschijnt een balk met gereedschap.</li>
     <li>Kies <b>pen</b>, <b>markeerstift</b> of <b>gum</b>. De knop op je S Pen werkt ook als gum.</li>
@@ -4267,6 +4297,9 @@ VIEWS.more = async () => {
       <button class="btn sec block" id="iFolder">🗂 Hele map kiezen (alle muziek uit een map)</button>
       <button class="btn sec block" id="iNet">🌐 Van een internetadres (bijv. Strato of een andere server)</button>
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button></div>
+    <div class="card"><h3>🎼 Akkoorden uit PDF's halen</h3>
+      <p class="muted" style="margin-top:0;font-size:14px">Mis je de knoppen voor toonsoort en capo? Dan heeft het lied alleen een PDF. Haal hier de akkoorden in één keer op. Je PDF's, playlists en aantekeningen blijven staan.</p>
+      <div class="row-actions" style="margin-top:0;align-items:center"><button class="btn sec" id="cpGo">Akkoorden ophalen</button><span class="muted" style="font-size:13px">${(n => n ? `${nLied(n)} met alleen een PDF` : 'Geen liederen met alleen een PDF')(pdfOnlySongs().length)}</span></div></div>
     <div class="card"><h3>🧹 Dubbele liederen</h3>
       <p class="muted" style="margin-top:0">Staan er liederen dubbel in? Zoek ze op en kies per groep zelf wat je houdt. Er wordt nooit vanzelf iets samengevoegd of verwijderd.</p>
       <div class="row-actions" style="margin-top:0;align-items:center"><a class="btn sec" href="#/dubbel">🧹 Dubbele liederen zoeken</a><span class="muted" id="dupN" style="font-size:13px"></span></div></div>
@@ -4340,6 +4373,7 @@ VIEWS.more = async () => {
   $('#sZang').onchange = e => { st.zang = e.target.checked; saveSettings(); toast(st.zang ? 'Zangersweergave aan: liederen zonder akkoorden 🎤' : 'Zangersweergave uit: akkoorden weer zichtbaar'); };
   $('#sFont').oninput = e => { st.font = +e.target.value; $('#fv').textContent = st.font + 'px'; saveSettings(); };
   $('#bExp').onclick = exportBackup; $('#bImp').onclick = pickBackup;
+  $('#cpGo').onclick = chordsFromPdfs;
   $('#emMap').onchange = e => { $('#emGo').disabled = !e.target.value; };
   $('#emGo').onclick = () => { const m = $('#emMap').value; if (m) emptyMapDialog(m); };
   const dn = findDuplicates().length; if (dn) $('#dupN').textContent = `${dn} ${dn === 1 ? 'groep lijkt' : 'groepen lijken'} dubbel`;
