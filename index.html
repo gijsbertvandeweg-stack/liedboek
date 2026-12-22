@@ -4265,11 +4265,19 @@ VIEWS.more = async () => {
       <button class="btn sec block" id="iFolder">🗂 Hele map kiezen (alle muziek uit een map)</button>
       <button class="btn sec block" id="iNet">🌐 Van een internetadres (bijv. Strato of een andere server)</button>
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button></div>
+    <div class="card"><h3>🧹 Dubbele liederen</h3>
+      <p class="muted" style="margin-top:0">Staan er liederen dubbel in? Zoek ze op en kies per groep zelf wat je houdt. Er wordt nooit vanzelf iets samengevoegd of verwijderd.</p>
+      <div class="row-actions" style="margin-top:0;align-items:center"><a class="btn sec" href="#/dubbel">🧹 Dubbele liederen zoeken</a><span class="muted" id="dupN" style="font-size:13px"></span></div></div>
+    <div class="card" id="emptyCard"><h3>🗑️ Map leegmaken</h3>
+      <p class="muted" style="margin-top:0;font-size:14px">Verwijder in één keer alle liederen uit een map. Je krijgt eerst nog een vraag. De map zelf blijft bestaan.</p>
+      <label class="f" for="emMap">Welke map?</label>
+      <select id="emMap"><option value="">Kies een map…</option>${MAPS.map(m => { const n = songsInMap(m).length; return `<option value="${m}" ${n ? '' : 'disabled'}>${BANKS[m]} (${n ? nLied(n) : 'leeg'})${shownMap(m) ? '' : ' – verborgen'}</option>`; }).join('')}</select>
+      <div class="row-actions"><button class="btn danger" id="emGo" disabled>${ico('trash', 18)} Map leegmaken…</button></div></div>
+    <div class="card"><h3>🎶 Liederen van Opwekking</h3>
+      <p style="margin:0">Ga naar de Opwekking-shop om (nieuwe) liederen aan te schaffen.</p>
+      <div class="row-actions"><a class="btn sec" href="https://shop.opwekking.nl/categorie/muziek/bladmuziek/gitaarakkoorden/downloads-voor-apps/" target="_blank" rel="noopener">Naar Opwekking-shop ↗</a></div></div>
     <div class="card"><h3>🎸 Gereedschap</h3>
       <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords"><span class="chordico">${chordIco(18)}</span> Akkoordenboek</a><button class="btn sec" id="metro">${METRO_ICON} Metronoom</button></div></div>
-    <div class="card"><h3>🎶 Liederen van Opwekking</h3>
-      <p style="margin:0">Koop de <b>Downloads voor apps</b> en kies de zip bij <b>Bestanden kiezen</b>.<br>Of kopieer een lied uit de Opwekking-app en plak de tekst.</p>
-      <div class="row-actions"><a class="btn sec" href="https://shop.opwekking.nl/categorie/muziek/bladmuziek/gitaarakkoorden/downloads-voor-apps/" target="_blank" rel="noopener">Naar Opwekking-shop ↗</a></div></div>
     <div class="card" id="mapsCard"><h3>📁 Mappen op het beginscherm</h3>
       <p class="muted" style="margin:0 0 6px;font-size:14px">Kies welke mappen je bij Liederen ziet. Wat uit staat zie je ook niet bij <b>Alle</b>. Er wordt niets verwijderd: zet een map weer aan en alles is terug.</p>
       ${[...MAPS, 'lists'].map(m => `<label class="pick setrow" style="padding:10px 0;${m === 'lists' ? 'padding-bottom:0' : 'border-bottom:.5px solid var(--line)'}"><span>${m === 'lists' ? 'Playlists' : BANKS[m]} <span class="muted" style="font-size:13px">${m === 'lists' ? S.playlists.length : S.songs.filter(x => mapOf(x) === m).length}</span></span><input type="checkbox" class="switch" data-map="${m}" ${shownMap(m) ? 'checked' : ''}></label>`).join('')}</div>
@@ -4285,18 +4293,10 @@ VIEWS.more = async () => {
         <label class="f">Wat doet een tik op het pedaal?</label><p class="muted" style="font-size:13px;margin:0 0 6px">Scherm voor scherm: onderaan het lied gaat de volgende tik naar het volgende lied in de playlist.</p><select id="sPedalMode"><option value="page">Scherm voor scherm</option><option value="song">Meteen naar het volgende lied</option></select>
         <div class="pedaltest" id="pedalTest" aria-live="polite">Druk op je pedaal om te testen…</div>
         <p class="muted" style="font-size:13px;margin-bottom:0"><b>Koppelen:</b> zet het pedaal aan en koppel het bij de <b>Bluetooth-instellingen</b> van je tablet of telefoon, net als een koptelefoon. Gebruik de stand voor <b>pijltjes</b> of <b>Page Up/Down</b> (bij de meeste pedalen de standaard). Verdwijnt daarna het schermtoetsenbord? Tik onderin op het toetsenbord-icoontje, of zet bij Android-instellingen → <i>Fysiek toetsenbord</i> → <i>Schermtoetsenbord tonen</i> aan.</p></div></div>
-    <div class="card"><h3>🧹 Dubbele liederen</h3>
-      <p class="muted" style="margin-top:0">Staan er liederen dubbel in? Zoek ze op en kies per groep zelf wat je houdt. Er wordt nooit vanzelf iets samengevoegd of verwijderd.</p>
-      <div class="row-actions" style="margin-top:0;align-items:center"><a class="btn sec" href="#/dubbel">🧹 Dubbele liederen zoeken</a><span class="muted" id="dupN" style="font-size:13px"></span></div></div>
     <div class="card"><h3>💾 Backup</h3>
       <p class="muted" style="margin-top:0">Alles staat alleen op dit apparaat. Maak regelmatig een backup (bijv. naar Google Drive), ook om alles naar een ander apparaat te zetten. Terugzetten voegt alleen toe: wat er al in staat blijft staan.</p>
       <div class="row-actions"><button class="btn" id="bExp">Backup downloaden</button><button class="btn sec" id="bImp">Backup terugzetten</button></div>
       <p class="muted" id="stats" style="font-size:13px;margin-bottom:0"></p></div>
-    <div class="card" id="emptyCard"><h3>🗑️ Map leegmaken</h3>
-      <p class="muted" style="margin-top:0;font-size:14px">Verwijder in één keer alle liederen uit een map. Je krijgt eerst nog een vraag. De map zelf blijft bestaan.</p>
-      <label class="f" for="emMap">Welke map?</label>
-      <select id="emMap"><option value="">Kies een map…</option>${MAPS.map(m => { const n = songsInMap(m).length; return `<option value="${m}" ${n ? '' : 'disabled'}>${BANKS[m]} (${n ? nLied(n) : 'leeg'})${shownMap(m) ? '' : ' – verborgen'}</option>`; }).join('')}</select>
-      <div class="row-actions"><button class="btn danger" id="emGo" disabled>${ico('trash', 18)} Map leegmaken…</button></div></div>
     <div class="card"><h3>💡 Tips</h3><ul style="margin:0;padding-left:20px">
       <li>PDF uit WhatsApp of e-mail? Houd het bericht ingedrukt, kies <b>Delen</b> (niet <i>Openen met</i>) en dan <b>Liedboek</b>. Daarna kies je de map.</li>
       <li>Eén PDF met meerdere liederen? Vink bij toevoegen <b>Hier staan meerdere liederen in</b> aan, of open hem, tik op het potlood (Bewerken) en dan op <b>Opknippen in losse liederen</b>.</li>
