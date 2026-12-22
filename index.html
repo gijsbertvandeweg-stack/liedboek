@@ -1401,7 +1401,7 @@ async function releaseFile(song) { if (song.pdfId && !S.songs.some(x => x.id !==
 // Getekend wordt eerst wat je ziet, dan een scherm eromheen, en dan de rest zolang er ruimte is. Een lied van een paar bladen staat zo
 // helemaal klaar; van een lange bundel worden de verste bladen weer leeggemaakt, anders loopt het geheugen van de tablet vol.
 const MAX_CANVAS = 16e6, MAX_SHEETS = 32e6; // pixels: het grootste tekenvlak dat ook een iPad aankan, en alle bladen samen
-function pdfSheets(el, pdf, from, views, cleanupList) {
+function pdfSheets(el, pdf, from, views, cleanupList, paint) {
   const near = new Set(); let busy = null, task = null, off = false;
   const list = views.map((v, i) => {
     const c = document.createElement('canvas'); c.className = 'pdfpage'; c.style.aspectRatio = v.width + '/' + v.height;
@@ -1430,6 +1430,7 @@ function pdfSheets(el, pdf, from, views, cleanupList) {
       const vp = page.getViewport({ scale: scaleOf(x.v) }), c = x.px ? document.createElement('canvas') : x.c; // staat er al iets: pas wisselen als het nieuwe klaar is
       c.width = vp.width; c.height = vp.height; x.px ||= c.width * c.height;
       task = page.render({ canvasContext: c.getContext('2d'), viewport: vp }); await task.promise; page.cleanup();
+      if (paint) { await paint(c, vp, x.no); if (off) return; } // bijv. akkoorden in een andere toon
       if (c !== x.c) { x.c.width = c.width; x.c.height = c.height; x.c.getContext('2d').drawImage(c, 0, 0); x.px = c.width * c.height; c.width = c.height = 0; }
     } catch (e) {
       if (off) return;
@@ -1452,7 +1453,7 @@ function pdfSheets(el, pdf, from, views, cleanupList) {
   cleanupList?.push(stop);
   list.forEach(x => seen.observe(x.c)); wide.observe(el);
 }
-async function renderAttachment(el, fileId, cleanupList, range) {
+async function renderAttachment(el, fileId, cleanupList, range, paint) {
   el.innerHTML = '<div class="pad muted">Laden…</div>'; el.dataset.load = '1';
   const laid = () => { if (el.dataset.load) { delete el.dataset.load; el.dispatchEvent(new Event('laid')); } }; // de hoogte klopt nu
   try {
@@ -1474,10 +1475,115 @@ async function renderAttachment(el, fileId, cleanupList, range) {
       const [from, to] = clampRange(range, pdf.numPages);
       const views = await Promise.all(Array.from({ length: to - from + 1 }, async (_, i) => { const { width, height } = (await pdf.getPage(from + i)).getViewport({ scale: 1 }); return { width, height }; }));
       if (!el.isConnected) return pdf.destroy(); // intussen al weg van dit scherm
-      el.innerHTML = ''; pdfSheets(el, pdf, from, views, cleanupList);
+      el.innerHTML = ''; pdfSheets(el, pdf, from, views, cleanupList, paint);
     } catch (e) { pdf.destroy(); throw e; }
   } catch (e) { el.innerHTML = `<div class="pad err">Bestand kon niet geladen worden (${esc(e.message)}).</div>`; }
   finally { laid(); }
+}
+/* ---------- Akkoorden op het PDF-blad zelf ----------
+   Voor liederen met alleen een PDF (ook bladmuziek): opzoeken waar de akkoorden staan, en bij een andere toon of capo de nieuwe
+   akkoorden op dezelfde plek zetten. De PDF zelf verandert nooit, en noten kunnen niet mee veranderen. Van een scan is niets te lezen. */
+const pdfChordText = t => t.replace(/♭/g, 'b').replace(/♯/g, '#').replace(/\s+/g, ' ').trim();
+let measureCtx = null;
+// De akkoorden op één blad: { x, y, w, h, up, t, font, k }. k = lettertype en grootte: akkoorden staan bijna altijd in hun eigen letter
+function pageChords(tc) {
+  const its = tc.items.filter(i => i.str && i.str.trim() && i.height > 0 && i.transform[0] > 0 && Math.abs(i.transform[1]) < 0.01)
+    .map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: i.height, f: i.fontName }));
+  // stukjes die bij elkaar horen: vlak naast elkaar, en een kleine "sus4" mag iets hoger of lager staan
+  const rows = [];
+  for (const it of [...its].sort((a, b) => b.h - a.h || b.y - a.y)) {
+    const r = rows.find(r => Math.abs(r.y - it.y) < r.h * 0.3) || rows.find(r => it.h < r.h * 0.85 && Math.abs(r.y - it.y) < r.h * 0.7
+      && r.its.some(o => Math.abs(it.x - o.x - o.w) < r.h * 0.2));
+    if (r) r.its.push(it); else rows.push({ y: it.y, h: it.h, its: [it] });
+  }
+  const out = [];
+  for (const r of rows) {
+    r.its.sort((a, b) => a.x - b.x);
+    const words = [];
+    for (const it of r.its) {
+      const c = words[words.length - 1], gap = c ? it.x - c.x - c.w : 0;
+      if (c && gap < c.h * 0.3 && (it.f === c.f || gap < c.h * 0.15)) { c.s += (gap > c.h * 0.12 ? ' ' : '') + it.s; c.w = it.x + it.w - c.x; c.up = Math.max(c.up, it.y + it.h - c.y); c.low = Math.min(c.low, it.y - c.y); }
+      else words.push({ ...it, up: it.h, low: 0 });
+    }
+    const line = new Map(); // per letter: de akkoorden en de rest op deze regel
+    for (const c of words) {
+      const k = c.f + '|' + Math.round(c.h * 2), g = line.get(k) || { ok: [], rest: 0 }; line.set(k, g);
+      const spot = (t, x, w) => g.ok.push({ x, y: c.y, w, h: c.h, up: c.up, low: c.low, t, k, font: tc.styles[c.f]?.fontFamily || 'sans-serif' });
+      const toks = [...c.s.matchAll(/\S+/g)], clean = t => stripParen(pdfChordText(t));
+      const one = pdfChordText(c.s).replace(/ /g, '');
+      // ver uit elkaar gezette letters: "F 2 / A" is één akkoord
+      if (toks.length > 1 && one.length <= 12 && isChord(stripParen(one)) && !toks.every(m => isChord(clean(m[0])))) spot(one, c.x, c.w);
+      else if (toks.every(m => isChord(clean(m[0])) || FILLER_RE.test(m[0])) && toks.some(m => isChord(clean(m[0])))) {
+        measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = '20px ' + (tc.styles[c.f]?.fontFamily || 'sans-serif');
+        const len = n => measureCtx.measureText(c.s.slice(0, n)).width, all = len(c.s.length) || 1;
+        for (const m of toks) if (isChord(clean(m[0]))) spot(pdfChordText(m[0]), c.x + c.w * len(m.index) / all, c.w * (len(m.index + m[0].length) - len(m.index)) / all);
+      } else if (!/^[\s\d.:|\-–]+$/.test(c.s)) g.rest++;
+    }
+    for (const g of line.values()) {
+      if (!g.rest) out.push(...g.ok);
+      else if (g.ok.length >= 2 && g.ok.length > g.rest) { g.ok[0].odd = true; out.push(...g.ok); } // er staat iets tussen dat we niet kennen
+    }
+  }
+  return out;
+}
+// Geeft { pages: Map(blad → akkoorden), key, notes, odd, list } of null als er geen akkoorden te vinden zijn
+const SHEET_CH = new Map();
+function sheetChords(song) {
+  const id = song.pdfId + ':' + (song.pages || []).join('-');
+  if (!SHEET_CH.has(id)) {
+    if (SHEET_CH.size > 40) SHEET_CH.delete(SHEET_CH.keys().next().value);
+    SHEET_CH.set(id, findSheetChords(song).catch(e => { console.warn(e); SHEET_CH.delete(id); return null; }));
+  }
+  return SHEET_CH.get(id);
+}
+async function findSheetChords(song) {
+  const f = await DB.get('files', song.pdfId); if (!f?.data) return null;
+  await loadPdfJs();
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(f.data.slice(0)) }).promise;
+  try {
+    const [a, b] = clampRange(song.pages, pdf.numPages); if (b - a >= 30) return null; // een hele bundel: eerst opknippen
+    const pages = new Map(), byKey = new Map();
+    for (let p = a; p <= b; p++) {
+      const list = pageChords(await (await pdf.getPage(p)).getTextContent()); pages.set(p, list);
+      for (const c of list) { if (!byKey.has(c.k)) byKey.set(c.k, []); byKey.get(c.k).push(c); }
+    }
+    // letters in een vakje (A, B, C voor de delen van het lied) hebben een eigen letter en nooit een toevoeging
+    const max = Math.max(0, ...[...byKey.values()].map(l => l.length));
+    const good = new Set([...byKey].filter(([, l]) => l.length === max || (l.length >= 2 && l.some(c => c.t.length > 1))).map(([k]) => k));
+    const list = [];
+    for (const [p, l] of pages) { const keep = l.filter(c => good.has(c.k)).sort((x, y) => y.y - x.y || x.x - y.x); pages.set(p, keep); list.push(...keep); }
+    if (list.length < 3) return null;
+    return { pages, list: list.map(c => stripParen(c.t)), odd: list.some(c => c.odd), key: guessKey(list.map(c => stripParen(c.t))), notes: !looksLikeChords(await pdfDocText(pdf, a, b)) };
+  } finally { pdf.destroy(); }
+}
+// De toonsoort waar de meeste akkoorden in passen; bij gelijke stand telt het laatste en eerste akkoord
+function guessKey(chords) {
+  const ks = chords.map(keyFromChord).filter(Boolean); if (!ks.length) return '';
+  const idx = k => NOTE_IDX[k.replace(/m$/, '')], last = ks[ks.length - 1]; let best = '', top = -1;
+  for (let t = 0; t < 12; t++) {
+    const fits = ks.filter(k => (k.endsWith('m') ? [2, 4, 9] : [0, 5, 7]).includes((idx(k) - t + 12) % 12)).length;
+    for (const [k, home] of [[MAJ_KEYS[t], t], [MIN_KEYS[(t + 9) % 12], (t + 9) % 12]]) {
+      const same = x => idx(x) === home && x.endsWith('m') === k.endsWith('m');
+      const score = fits + (same(last) ? 1.5 : 0) + (same(ks[0]) ? 0.6 : 0) + (k.endsWith('m') ? 0 : 0.5);
+      if (score > top) { top = score; best = k; }
+    }
+  }
+  return best;
+}
+function paintChords(canvas, vp, list, steps, flat) {
+  const g = canvas.getContext('2d'), z = vp.scale; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.textBaseline = 'alphabetic';
+  const at = list.map(c => { const [x, y] = vp.convertToViewportPoint(c.x, c.y); return { c, x, y, h: c.h * z, w: c.w * z }; });
+  for (const { c, x, y, h, w } of at) { // eerst alles weghalen, dan pas schrijven
+    const left = Math.max(0, x - h * 0.06), up = Math.max(0, y - Math.max(c.up * z * 0.8, h * 0.8)), px = g.getImageData(Math.round(left), Math.round(up), 1, 1).data;
+    g.fillStyle = px[0] > 200 && px[1] > 200 && px[2] > 200 ? `rgb(${px[0]},${px[1]},${px[2]})` : '#fff';
+    g.fillRect(left, up, w + h * 0.12, y + h * 0.24 - c.low * z - up);
+  }
+  g.fillStyle = '#0b4fc4'; // blauw: zo zie je dat dit niet de akkoorden uit de PDF zijn
+  for (const { c, x, y, h } of at) {
+    const t = trTok(c.t, steps, flat), next = Math.min(...at.filter(o => Math.abs(o.y - y) < h * 0.5 && o.x > x + 1).map(o => o.x), canvas.width);
+    g.font = `600 ${h}px ${c.font}`; g.fillText(t, x, y, Math.max(h * 0.5, next - x - h * 0.25));
+  }
+  g.restore();
 }
 // Onderaan Opwekking-bladen staat "Kopiëren van bladmuziek schaadt de belangen van…". Dat hoort niet bij het lied.
 const FOOT_MAIN = /kopi[eëé]+ren\s+van\s+(?:blad)?muziek|schaadt\s+de\s+belangen/i;
@@ -2925,7 +3031,16 @@ function openViewer(ctx) {
     <div class="vbar" id="vbar"></div><div id="body"></div>
     ${pl ? `<div style="height:70px"></div><div class="playfoot"><button id="prev"></button><span class="pos">${ctx.index + 1} / ${pl.items.length}</span><button id="next"></button></div>` : ''}`;
 
-  const baseKey = songKey(song);
+  let baseKey = songKey(song);
+  // Alleen een PDF: staan er akkoorden als letters op het blad, dan kunnen die op het blad zelf in een andere toon
+  let sheet = null;
+  const sheetWait = !hasText && !zang && song.pdfId && attachKind(song) === 'pdf' && mapOf(song) !== 'afspraken' ? sheetChords(song) : null;
+  const sheetSteps = () => vs.steps - vs.capo;
+  const paintSheet = async (c, vp, no) => {
+    const st = sheetSteps(); if (!st) return;
+    const sh = await sheetWait, list = sh?.pages.get(no); if (!list?.length) return;
+    paintChords(c, vp, list, st, useFlat(keyAfter(song.key || sh.key, st)));
+  };
   const shapeText = () => {
     if (!hasText) return lyr; // tekst die voor de zangers even uit de PDF is gehaald
     if (!vs.chords) return stripFooter(song.content); // zonder akkoorden hoeft er niets getransponeerd te worden
@@ -2944,7 +3059,7 @@ function openViewer(ctx) {
   const drawBar = () => {
     const sound = baseKey ? keyAfter(baseKey, vs.steps) : '';
     const shape = baseKey && vs.capo ? keyAfter(baseKey, vs.steps - vs.capo) : '';
-    const textMode = vs.mode === 'text', akk = hasText && vs.chords; // geen akkoorden: ook geen knoppen voor toon, capo en grepen
+    const textMode = vs.mode === 'text', akk = (hasText && vs.chords) || !!sheet; // geen akkoorden: ook geen knoppen voor toon, capo en grepen
     $('#vbar').innerHTML = `<div class="vrow">
       ${akk ? `<div class="grp"><button id="tDown" title="Halve toon omlaag">−</button><span class="key" title="Toonsoort">${esc(sound || (vs.steps > 0 ? '+' : '') + vs.steps)}</span><button id="tUp" title="Halve toon omhoog">+</button></div>
       <div class="grp${vs.capo ? ' capo-on' : ''}"><select id="capo" title="Capo">${Array.from({ length: 10 }, (_, i) => `<option value="${i}" ${i === vs.capo ? 'selected' : ''}>${i ? 'Capo ' + i : 'Geen capo'}</option>`).join('')}</select></div>` : ''}
@@ -2956,8 +3071,9 @@ function openViewer(ctx) {
       ${mapOf(song) === 'afspraken' ? `<div class="grp"><button id="mkPl" title="Maak een playlist van de liederen in deze liturgie">${ico('list', 20)} Playlist maken</button></div><div class="grp"><button id="afsDoc" title="De afspraken per lied koppelen aan een playlist">📅 Afspraken koppelen</button></div>` : ''}
       ${mapOf(song) === 'afspraken' && !pl ? `<div class="grp"><button id="delDoc" class="del" title="Deze afspraak verwijderen">${ico('trash', 20)} Verwijderen</button></div>` : ''}
       ${CAN_FULL ? `<div class="grp"><button id="fs" title="Volledig scherm" aria-label="Volledig scherm">${ico('expand')}</button></div>` : ''}
-      ${vs.steps && akk ? `<div class="grp"><button id="keep" title="Deze toonsoort vast opslaan" style="font-size:14px">💾 ${pl ? 'Bewaard in playlist' : 'Opslaan in ' + esc(sound || 'deze toon')}</button></div>` : ''}
-      ${shape && akk ? `<span class="muted" style="font-size:13px">grepen in ${esc(shape)}</span>` : ''}</div>
+      ${vs.steps && akk && !sheet ? `<div class="grp"><button id="keep" title="Deze toonsoort vast opslaan" style="font-size:14px">💾 ${pl ? 'Bewaard in playlist' : 'Opslaan in ' + esc(sound || 'deze toon')}</button></div>` : ''}
+      ${shape && akk ? `<span class="muted" style="font-size:13px">grepen in ${esc(shape)}</span>` : ''}
+      ${sheet && sheetSteps() ? `<span class="muted" id="shInfo" style="font-size:13px">${[sheet.notes && vs.steps ? 'Let op: alleen de akkoorden veranderen, de noten niet' : 'Blauw = aangepast akkoord', sheet.odd ? 'Niet alle akkoorden herkend: kijk het na' : ''].filter(Boolean).join(' · ')}</span>` : ''}</div>
       ${vs.drawing ? inkBarHtml() : ''}`;
     const on = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
     on('tDown', () => setSteps(vs.steps - 1)); on('tUp', () => setSteps(vs.steps + 1));
@@ -2966,7 +3082,7 @@ function openViewer(ctx) {
     on('fUp', () => { S.settings.font = Math.min(48, S.settings.font + 2); saveSettings(); });
     on('chT', () => { vs.chords = !vs.chords; drawAll(); });
     // de akkoorden zoals je ze nu speelt (met toon en capo), ook als ze even verborgen zijn
-    on('chBook', () => chordBookDialog(hasText ? transposeText(song.content, vs.steps - vs.capo, useFlat(baseKey ? keyAfter(baseKey, vs.steps - vs.capo) : '', song.content)) : ''));
+    on('chBook', () => chordBookDialog(hasText ? transposeText(song.content, vs.steps - vs.capo, useFlat(baseKey ? keyAfter(baseKey, vs.steps - vs.capo) : '', song.content)) : sheet ? transposeText(sheet.list.join(' '), sheetSteps(), useFlat(keyAfter(baseKey, sheetSteps()))) : ''));
     on('drawT', () => { vs.drawing = !vs.drawing; ink?.setDrawing(vs.drawing); if (vs.drawing && !penSeen && S.settings.finger === 'auto') toast('Schrijf met je pen of vinger. Gum: 🧽 of de knop op je S Pen.', 3500); drawBar(); });
     on('metroBtn', () => Metro.open(song, afsTempo()));
     on('auto', () => { vs.auto = !vs.auto; vs.auto ? startAuto() : stopAuto(); drawBar(); });
@@ -3011,7 +3127,7 @@ function openViewer(ctx) {
     if (vs.mode === 'pdf' && song.pdfId) {
       body.innerHTML = `<div class="pdfwrap">${note || afs ? `<div style="padding:0 8px">${afs}${note}</div>` : ''}<div id="pdfc"><div id="pages"></div></div></div>`;
       attachInk($('#pdfc'));
-      renderAttachment($('#pages'), song.pdfId, cleanup, song.pages);
+      renderAttachment($('#pages'), song.pdfId, cleanup, song.pages, sheetWait && paintSheet);
     } else {
       body.innerHTML = `${note || afs ? `<div class="postwrap">${afs}${note}</div>` : ''}<div class="sheet" id="sheet">${hasText || lyr ? renderSong(shapeText(), vs.chords) : `<div class="empty-state">Nog geen tekst. <a href="#/edit/${song.id}" style="color:var(--accent)">Tik hier om tekst toe te voegen.</a></div>`}</div>`;
       attachInk($('#sheet'));
@@ -3020,8 +3136,12 @@ function openViewer(ctx) {
     if (item) bindAfsBlock(body, pl, ctx.index, () => { const b = $('#metroBtn'); if (b) b.innerHTML = METRO_ICON + (afsTempo() || song.tempo ? ' ' + esc(afsTempo() || song.tempo) : ''); });
   };
   const openPostit = () => postitDialog(song, drawBody);
-  const drawAll = () => { drawBar(); drawBody(); };
+  const drawAll = () => {
+    const top = sheet ? window.scrollY : 0; drawBar(); drawBody();
+    if (top) $('#pages')?.addEventListener('laid', () => window.scrollTo(0, top), { once: true }); // op dezelfde plek in het blad blijven
+  };
   drawAll();
+  sheetWait?.then(sh => { if (alive && sh) { sheet = sh; baseKey ||= sh.key; drawBar(); } });
   if (vs.lyrWait) lyricsFromPdf(song).then(t => {
     if (!alive) return;
     vs.lyrWait = false; lyr = t; vs.mode = t ? 'text' : 'pdf'; // geen akkoordenblad (bijv. bladmuziek): gewoon de PDF
@@ -3474,6 +3594,7 @@ const MANUAL = [
   ['🎵', 'Een lied spelen', `<p>Bovenin een lied staat een balk met knoppen. Op een telefoon kun je die balk opzij schuiven.</p><ul>
     <li><b>− G +</b>: transponeren, een halve toon omlaag of omhoog.</li>
     <li><b>Capo</b>: kies de capo. De knop wordt <b>geel</b> zolang er een capo op staat, en de akkoorden passen zich aan. Het lied onthoudt de capo.</li>
+    <li><b>Bladmuziek of alleen een PDF?</b> Dan zet de app de nieuwe akkoorden <b>in blauw</b> op het blad. De <b>noten</b> veranderen niet mee: met een capo klopt alles, in een andere toonsoort kloppen alleen de akkoorden. De gekozen toon wordt bewaard in een playlist.</li>
     <li><b>A− A+</b>: letters kleiner of groter.</li>
     <li><b>Akk</b>: akkoorden tonen of verbergen.</li>
     <li><b>Pen</b>: schrijven op het blad (zie <i>Schrijven met je stylus</i>).</li>
@@ -3485,7 +3606,7 @@ const MANUAL = [
     <li>Getransponeerd? Met <b>💾 Opslaan in …</b> bewaar je de nieuwe toonsoort vast.</li>
     <li>Tik op een akkoord in de tekst om te zien hoe je het speelt.</li>
     <li>Rechtsboven: 🗒️ <b>post-it</b> bij het lied, en ✏️ <b>Bewerken</b> (titel, nummer, toonsoort, tempo, maatsoort, labels en map).</li>
-    <li>Zie je geen knoppen voor toonsoort, capo en <b>Akk</b>? Dan heeft het lied alleen een PDF of foto. Bij een PDF met akkoorden helpt <b>✏️ Bewerken → Tekst uit PDF halen</b>. Voor alle liederen tegelijk: <b>Meer → Akkoorden uit PDF's halen</b>.</li></ul>`],
+    <li>Zie je geen knoppen voor toonsoort, capo en <b>Akk</b>? Dan staan er geen leesbare akkoorden op het blad, bijv. bij een foto of scan. Lukt het niet bij een PDF met akkoorden? Probeer <b>✏️ Bewerken → Tekst uit PDF halen</b>. Voor alle liederen tegelijk: <b>Meer → Akkoorden uit PDF's halen</b>.</li></ul>`],
   ['✍️', 'Schrijven met je stylus', `<ul>
     <li>Tik in een lied op de <b>pen</b>. Er verschijnt een balk met gereedschap.</li>
     <li>Kies <b>pen</b>, <b>markeerstift</b> of <b>gum</b>. De knop op je S Pen werkt ook als gum.</li>
@@ -4539,7 +4660,7 @@ VIEWS.more = async () => {
       <button class="btn sec block" id="iNet">🌐 Van een internetadres (bijv. Strato of een andere server)</button>
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button></div>
     <div class="card"><h3>🎼 Akkoorden uit PDF's halen</h3>
-      <p class="muted" style="margin-top:0;font-size:14px">Mis je de knoppen voor toonsoort en capo? Dan heeft het lied alleen een PDF. Haal hier de akkoorden in één keer op. Je PDF's, playlists en aantekeningen blijven staan.</p>
+      <p class="muted" style="margin-top:0;font-size:14px">Haal bij akkoordenbladen de tekst met akkoorden in één keer uit de PDF, zodat je ook de tekstweergave hebt. Toonsoort en capo werken ook op het blad zelf. Je PDF's, playlists en aantekeningen blijven staan.</p>
       <div class="row-actions" style="margin-top:0;align-items:center"><button class="btn sec" id="cpGo">Akkoorden ophalen</button><span class="muted" style="font-size:13px">${(n => n ? `${nLied(n)} met alleen een PDF` : 'Geen liederen met alleen een PDF')(pdfOnlySongs().length)}</span></div></div>
     <div class="card"><h3>🧹 Dubbele liederen</h3>
       <p class="muted" style="margin-top:0">Staan er liederen dubbel in? Zoek ze op en kies per groep zelf wat je houdt. Er wordt nooit vanzelf iets samengevoegd of verwijderd.</p>
