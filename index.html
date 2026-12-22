@@ -628,6 +628,31 @@ const NORM = {
 const okRec = x => x && typeof x === 'object' && x.id != null;
 const ui = { q: '', filter: 'alle', sort: 'titel', nq: '' };
 const DEFAULT_SETTINGS = { theme: 'auto', accidentals: 'auto', font: Math.min(screen.width, screen.height) <= 600 ? 18 : 20, speed: 3, finger: 'auto', metroVol: 0.7, zang: false, ink: { tool: 'pen', color: 0, size: 1 }, pedal: true, pedalMode: 'page', instrument: 'gitaar' };
+/* Instellingen in een backup. Alleen wat hier staat gaat mee en komt terug, en alleen met een waarde die de app kent:
+   een beschadigd of zelfgemaakt bestand kan de app dus niet stukmaken. Wat bij het apparaat hoort (pen gezien, datum van
+   de laatste backup, weggetikte tips, een download die nog wacht) staat niet in S.settings en blijft daarom hier. */
+const oneOf = (...a) => v => a.includes(v) ? v : undefined;
+const numIn = (lo, hi, step) => v => typeof v === 'number' && v >= lo && v <= hi ? Math.round(v / step) * step : undefined;
+const yesNo = v => typeof v === 'boolean' ? v : undefined;
+const SETTING_OK = {
+  theme: oneOf('auto', 'light', 'dark'), accidentals: oneOf('auto', '#', 'b'), font: numIn(12, 48, 1), speed: numIn(1, 10, 1),
+  finger: oneOf('auto', 'scroll', 'draw'), metroVol: v => typeof v === 'number' && v >= 0 && v <= 1 ? v : undefined, zang: yesNo,
+  pedal: yesNo, pedalMode: oneOf('page', 'song'), instrument: oneOf('gitaar', 'piano'), afsOpen: yesNo,
+  hideMaps: v => { if (!Array.isArray(v)) return; const h = [...MAPS, 'lists'].filter(m => v.includes(m)); return MAPS.every(m => h.includes(m)) ? undefined : h; }, // nooit alles verbergen
+  ink: v => {
+    if (!v || typeof v !== 'object') return;
+    const o = { tool: oneOf('pen', 'hl', 'eraser')(v.tool), color: oneOf(0, 1, 2, 3)(v.color), size: oneOf(0, 1, 2)(v.size) };
+    for (const k in o) if (o[k] === undefined) delete o[k];
+    return Object.keys(o).length ? o : undefined;
+  },
+};
+function cleanSettings(raw) {
+  const out = {}; if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const k in SETTING_OK) { const v = Object.prototype.hasOwnProperty.call(raw, k) ? SETTING_OK[k](raw[k]) : undefined; if (v !== undefined) out[k] = v; }
+  return out;
+}
+const backupSettings = () => cleanSettings({ ...S.settings, hideMaps: S.settings.hideMaps || [], afsOpen: S.settings.afsOpen !== false });
+function restoreSettings(set) { S.settings = { ...S.settings, ...set, ink: { ...S.settings.ink, ...(set.ink || {}) } }; saveSettings(); }
 function loadSettings() {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('liedboek-settings') || '{}'); } catch { }
   S.settings = { ...DEFAULT_SETTINGS, ...saved, ink: { ...DEFAULT_SETTINGS.ink, ...(saved.ink || {}) } };
@@ -2463,6 +2488,27 @@ function netRemember(u, name) {
   if (have) { if (!name || have.name === name) return; have.name = name; } else list.push({ url: u.href, name: name || netHost(u) });
   netStore(list);
 }
+/* Adressen in een backup. Een backup wordt wel eens doorgestuurd, dus er mag nooit een login, wachtwoord of sleutel in staan:
+   gebruiker:wachtwoord@ gaat eraf, en een adres met zoiets erin (?wachtwoord=, ?token=) blijft helemaal weg. */
+const NET_SECRET = /[?&#;](?:[\w-]*(?:token|secret|signature|session|passw|wachtwoord|password)[\w-]*|pass|pwd?|pin|code|sig|sid|jwt|auth(?:orization)?|key|(?:api|access|auth)[_-]?key|x-amz-[\w-]+|sv|se)=[^&;]/i;
+function netShareable(list) {
+  const out = [];
+  for (const a of Array.isArray(list) ? list.slice(0, 500) : []) {
+    let u; try { u = new URL(str(a?.url)); } catch { continue; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:' || u.href.length > 2000) continue;
+    try { u.username = u.password = ''; } catch { continue; }
+    const rest = u.pathname + u.search + u.hash; let plain = rest; try { plain = decodeURIComponent(rest); } catch { }
+    if (netHasLogin(u) || NET_SECRET.test(plain) || /:\/{1,2}[^/?#\s]*@/.test(plain) || out.some(x => x.url === u.href)) continue;
+    const name = str(a.name).replace(/[^\s/@]*:[^\s/@]*@/g, '').trim().slice(0, 60);
+    out.push({ url: u.href, name: name || netHost(u) });
+  }
+  return out;
+}
+// Terugzetten voegt alleen toe: een adres dat er al staat houdt zijn eigen naam
+function netAdd(list) {
+  const have = netSaved(), add = list.filter(a => !have.some(x => x.url === a.url));
+  return add.length && netStore([...have, ...add]) ? add.length : 0;
+}
 function netDialog(url = '', name = '') {
   const list = netSaved();
   const m = modal(`<h2>Van een internetadres</h2>
@@ -2751,9 +2797,9 @@ function sheetDrag(bg) {
   m.addEventListener('pointerup', end); m.addEventListener('pointercancel', end);
 }
 // stack: bovenop een venster dat open blijft (bijv. de post-it), in plaats van dat venster te vervangen
-function confirmBox(title, text, yes = 'Ja', no = 'Annuleren', stack = false) {
+function confirmBox(title, text, yes = 'Ja', no = 'Annuleren', stack = false, extra = '') {
   return new Promise(res => {
-    const html = `<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="actions"><button class="btn sec" id="cNo">${esc(no)}</button><button class="btn${/verwijder|wissen/i.test(yes) ? ' destr' : ''}" id="cYes">${esc(yes)}</button></div>`;
+    const html = `<h2>${esc(title)}</h2><p>${esc(text)}</p>${extra}<div class="actions"><button class="btn sec" id="cNo">${esc(no)}</button><button class="btn${/verwijder|wissen/i.test(yes) ? ' destr' : ''}" id="cYes">${esc(yes)}</button></div>`;
     let m;
     if (stack) { m = document.createElement('div'); m.className = 'modal-bg'; m.style.zIndex = 55; m.innerHTML = `<div class="modal" role="alertdialog" aria-modal="true">${html}</div>`; document.body.appendChild(m); }
     else m = modal(html);
@@ -3867,7 +3913,9 @@ const MANUAL = [
     <li>Na 2 weken zonder backup herinnert de app je eraan.</li>
     <li><b>Naar een ander apparaat?</b> Maak een backup, open Liedboek op het andere apparaat en kies <b>Meer → Backup terugzetten</b>.</li>
     <li>Terugzetten voegt alleen toe. Wat er al in staat, blijft staan.</li>
-    <li>In de backup zit alles: liederen, bestanden, playlists, notities, bijlagen en wat je hebt geschreven. Alleen je instellingen en bewaarde internetadressen gaan niet mee.</li></ul>`],
+    <li>Bij het terugzetten zie je <b>Ook mijn instellingen terugzetten</b>. Staat dat aan, dan komen de instellingen uit de backup in de plaats van die op dit apparaat. Wil je dat niet? Zet het uit.</li>
+    <li>In de backup zit alles: liederen, bestanden, playlists, notities, bijlagen, wat je hebt geschreven, je instellingen en je bewaarde internetadressen.</li>
+    <li>Er staat nooit een wachtwoord in de backup. Een internetadres met een login of sleutel erin gaat niet mee.</li></ul>`],
   ['🎨', 'Instellingen', `<ul>
     <li><b>Meer → Weergave en stylus</b>: thema (licht, donker voor op het podium, of automatisch), kruizen of mollen, lettergrootte en wat je vinger doet tijdens het schrijven.</li>
     <li><b>Meer → Mappen op het beginscherm</b>: kies welke mappen je bij Liederen ziet.</li></ul>`],
@@ -4689,7 +4737,8 @@ VIEWS.dubbel = async () => {
 /* ---------- Meer: import, backup, instellingen ---------- */
 function bufToB64(buf) { const b = new Uint8Array(buf); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
 function b64ToBuf(b64) { const s = atob(b64); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b.buffer; }
-/* Een backup is een zip-bestand: liedboek.json (liederen, playlists, notities) plus elk bestand los.
+/* Een backup is een zip-bestand: liedboek.json (liederen, playlists, notities, instellingen, internetadressen) plus elk bestand los.
+   Oude backups zonder instellingen en adressen blijven werken, en een oudere versie van de app slaat die twee gewoon over.
    Zo past ook een bibliotheek van honderden MB's, en lezen we bij terugzetten steeds maar één bestand tegelijk. */
 let CRC_T = null;
 function crc32(u8) {
@@ -4739,7 +4788,7 @@ async function buildBackup(setProg = () => { }) {
     const f = await DB.get('files', used[i]); if (!f?.data) continue;
     const path = 'files/' + f.id; zw.add(path, f.data); files.push({ id: f.id, name: f.name, type: f.type, path });
   }
-  const meta = { app: 'liedboek', version: 3, exported: new Date().toISOString(), songs: S.songs, playlists: S.playlists, notes: S.notes, files };
+  const meta = { app: 'liedboek', version: 3, exported: new Date().toISOString(), songs: S.songs, playlists: S.playlists, notes: S.notes, files, settings: backupSettings(), addresses: netShareable(netSaved()) };
   zw.add('liedboek.json', new TextEncoder().encode(JSON.stringify(meta)));
   return zw.finish();
 }
@@ -4776,12 +4825,17 @@ async function restoreZip(z) {
 }
 // Terugzetten voegt toe: wat er al staat blijft staan, dubbele liederen worden overgeslagen
 async function restoreData(d, readFile) {
-  const songs = d.songs || [], lists = d.playlists || [], notes = d.notes || [];
+  const recs = v => (Array.isArray(v) ? v : []).filter(okRec), songs = recs(d.songs), lists = recs(d.playlists), notes = recs(d.notes);
+  const set = cleanSettings(d.settings), hasSet = Object.keys(set).length > 0, adrs = netShareable(d.addresses);
   const n = (x, een, meer) => `${x} ${x === 1 ? een : meer}`;
-  if (!await confirmBox('Backup terugzetten?', `${n(songs.length, 'lied', 'liederen')}, ${n(lists.length, 'playlist', 'playlists')} en ${n(notes.length, 'notitie', 'notities')}. Wat er al in staat blijft gewoon staan. Liederen die er al in zitten worden overgeslagen.`, 'Terugzetten')) return;
+  const what = [n(songs.length, 'lied', 'liederen'), n(lists.length, 'playlist', 'playlists'), n(notes.length, 'notitie', 'notities')]; if (adrs.length) what.push(n(adrs.length, 'internetadres', 'internetadressen'));
+  const ask = confirmBox('Backup terugzetten?', `${what.slice(0, -1).join(', ')} en ${what[what.length - 1]}. Wat er al in staat blijft gewoon staan. Liederen die er al in zitten worden overgeslagen.`, 'Terugzetten', 'Annuleren', false,
+    hasSet ? `<label class="pick setrow" style="padding-bottom:0"><span><b>Ook mijn instellingen terugzetten</b><br><span class="muted" style="font-size:14px">Thema, lettergrootte, mappen op het beginscherm, pedaal en stylus. Ze komen in de plaats van de instellingen op dit apparaat.</span></span><input type="checkbox" class="switch" id="rsSet" checked></label>` : '');
+  let useSet = hasSet; const box = $('#rsSet'); if (box) box.onchange = () => { useSet = box.checked; };
+  if (!await ask) return;
   const setProg = progModal('Backup terugzetten…');
   await keepAwake();
-  const fileOf = new Map((d.files || []).map(x => [x.id, x])), idMap = {}, R = { songs: 0, dup: 0, lists: 0, notes: 0, fail: [] }, filesDone = new Set();
+  const fileOf = new Map(recs(d.files).map(x => [x.id, x])), idMap = {}, R = { songs: 0, dup: 0, lists: 0, notes: 0, adrs: 0, set: false, fail: [] }, filesDone = new Set();
   const newer = (a, b) => (a.updated || a.created || 0) > (b.updated || b.created || 0);
   const put = async (store, arr, x) => { if (!okRec(x)) return; NORM[store](x); await DB.put(store, x); const i = arr.findIndex(y => y.id === x.id); i < 0 ? arr.push(x) : (arr[i] = x); };
   try {
@@ -4793,7 +4847,7 @@ async function restoreData(d, readFile) {
         const same = songById(s.id);
         if (same) { idMap[s.id] = s.id; if (!newer(s, same)) { R.dup++; continue; } }
         else {
-          const ex = (s.onsongId && S.songs.find(x => had.has(x.id) && x.onsongId === s.onsongId)) || (s.srcHashes || []).map(h => hashes.get(h)).find(Boolean);
+          const ex = (s.onsongId && S.songs.find(x => had.has(x.id) && x.onsongId === s.onsongId)) || (Array.isArray(s.srcHashes) ? s.srcHashes : []).map(h => hashes.get(h)).find(Boolean);
           if (ex) { idMap[s.id] = ex.id; R.dup++; continue; }
         }
         if (s.pdfId) {
@@ -4809,7 +4863,7 @@ async function restoreData(d, readFile) {
     for (const p of lists) {
       const same = S.playlists.find(x => x.id === p.id);
       if (same ? !newer(p, same) : S.playlists.some(x => (p.onsongId && x.onsongId === p.onsongId) || (p.onsongKey && x.onsongKey === p.onsongKey))) continue;
-      p.items = (p.items || []).map(it => it.type === 'note' || !it.songId ? it : idMap[it.songId] ? { ...it, songId: idMap[it.songId] } : null).filter(Boolean);
+      p.items = (Array.isArray(p.items) ? p.items : []).filter(it => it && typeof it === 'object').map(it => it.type === 'note' || !it.songId ? it : idMap[it.songId] ? { ...it, songId: idMap[it.songId] } : null).filter(Boolean);
       await put('playlists', S.playlists, p); R.lists++;
     }
     for (const x of notes) {
@@ -4825,17 +4879,20 @@ async function restoreData(d, readFile) {
         await put('notes', S.notes, x); R.notes++;
       } catch (e) { console.warn(e); R.fail.push((x.title || 'Notitie') + ' (' + e.message + ')'); }
     }
+    R.adrs = netAdd(adrs); if (useSet) { restoreSettings(set); R.set = true; }
     await loadAll();
   } finally { letSleep(); closeModal(); }
   const parts = [];
   if (R.songs) parts.push(`<b>${n(R.songs, 'lied', 'liederen')}</b> teruggezet`);
   if (R.lists) parts.push(n(R.lists, 'playlist', 'playlists'));
   if (R.notes) parts.push(n(R.notes, 'notitie', 'notities'));
+  if (R.adrs) parts.push(n(R.adrs, 'internetadres', 'internetadressen'));
+  if (R.set) parts.push('Je instellingen zijn teruggezet');
   if (R.dup) parts.push(`${R.dup} stond${R.dup === 1 ? '' : 'en'} er al in en ${R.dup === 1 ? 'is' : 'zijn'} overgeslagen`);
   if (R.fail.length) parts.push(`${R.fail.length} lukte${R.fail.length === 1 ? '' : 'n'} niet`);
   localStorage.setItem('liedboek-ophalen', 'klaar'); // de 'Je liederen ophalen'-kaart is dan niet meer nodig
   ui.sort = 'titel'; ui.filter = 'alle'; ui.q = '';
-  goThen('#/songs', () => modal(`<h2>${R.songs || R.lists || R.notes ? 'Klaar ✔' : 'Niets nieuws teruggezet'}</h2>
+  goThen('#/songs', () => modal(`<h2>${R.songs || R.lists || R.notes || R.adrs || R.set ? 'Klaar ✔' : 'Niets nieuws teruggezet'}</h2>
     <p style="margin-top:0">${parts.join('<br>') || 'Alles uit deze backup stond er al in.'}</p>
     ${R.fail.length ? `<details><summary class="muted" style="cursor:pointer">Wat lukte niet?</summary><p class="muted" style="font-size:13px;word-break:break-word">${R.fail.map(esc).join('<br>')}</p></details>` : ''}
     <div class="actions"><button class="btn" data-close>OK</button></div>`));
@@ -4898,7 +4955,7 @@ VIEWS.more = async () => {
         <div class="pedaltest" id="pedalTest" aria-live="polite">Druk op je pedaal om te testen…</div>
         <p class="muted" style="font-size:13px;margin-bottom:0"><b>Koppelen:</b> zet het pedaal aan en koppel het bij de <b>Bluetooth-instellingen</b> van je tablet of telefoon, net als een koptelefoon. Gebruik de <b>toetsenbordstand</b>, met <b>pijltjes</b> of <b>Page Up/Down</b> (bij de meeste pedalen de standaard). Gebeurt er niets, vooral op een iPad? Dan staat het pedaal vaak in een andere stand. Verdwijnt daarna het schermtoetsenbord? Tik onderin op het toetsenbord-icoontje, of zet bij Android-instellingen → <i>Fysiek toetsenbord</i> → <i>Schermtoetsenbord tonen</i> aan.</p></div></div>
     <div class="card"><h3>💾 Backup</h3>
-      <p class="muted" style="margin-top:0">Alles staat alleen op dit apparaat. Maak regelmatig een backup (bijv. naar Google Drive), ook om alles naar een ander apparaat te zetten. Terugzetten voegt alleen toe: wat er al in staat blijft staan.</p>
+      <p class="muted" style="margin-top:0">Alles staat alleen op dit apparaat. Maak regelmatig een backup (bijv. naar Google Drive), ook om alles naar een ander apparaat te zetten. Ook je instellingen en bewaarde internetadressen gaan mee, maar nooit een wachtwoord. Terugzetten voegt alleen toe: wat er al in staat blijft staan.</p>
       <div class="row-actions"><button class="btn" id="bExp">Backup downloaden</button><button class="btn sec" id="bImp">Backup terugzetten</button></div>
       <p class="muted" id="stats" style="font-size:13px;margin-bottom:0"></p></div>
     <div class="card"><h3>💡 Tips</h3><ul style="margin:0;padding-left:20px">
