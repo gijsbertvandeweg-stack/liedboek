@@ -261,6 +261,37 @@ body.full nav.tabs{display:none}
 .pl-item .ord button,.pl-item .x{border:0;background:transparent;color:var(--muted);font-size:14px;padding:3px 7px;border-radius:8px}
 .pl-item .ord button:active,.pl-item .x:active{background:var(--fill)}
 .pl-item.noteitem{background:var(--note);border:0}
+.pl-item.skipitem .main .t{color:var(--muted)}
+.pl-sec{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:16px 4px 6px}
+.afl{font-size:13px;color:var(--warn);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.afl.skip{color:var(--danger)}
+.pl-item .x.afb{font-size:16px;opacity:.35;filter:grayscale(1)}
+.pl-item .x.afb.on{opacity:1;filter:none}
+.afs{width:min(100%,640px);background:var(--note);border:1px solid var(--noteline);border-radius:14px;margin:4px 0 12px;overflow:hidden}
+.afs.skip{border-color:var(--danger)}
+.afsh{display:flex;align-items:center}
+.afst{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:none;color:var(--text);text-align:left;padding:10px 4px 10px 14px;font-size:15px;cursor:pointer}
+.afss{flex:1;min-width:0;display:flex;flex-direction:column}
+.afss b{font-weight:600;overflow-wrap:anywhere}
+.afsec{font-size:11.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.afst .chev{color:var(--muted);font-size:13px}
+.afs .x{border:0;background:none;color:var(--muted);padding:8px 12px;border-radius:8px}
+.afsb{white-space:pre-wrap;overflow-wrap:anywhere;padding:0 14px 12px;font-size:15px;line-height:1.45}
+.alist{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+.alist .row{width:100%;border:0;text-align:left;color:var(--text);font:inherit;background:var(--fill);margin:0;cursor:pointer}
+.atag{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--fill);color:var(--muted);vertical-align:2px;margin-left:4px}
+.atag.new{background:var(--accent-soft);color:var(--accent)}
+.atag.chg{background:rgba(255,149,0,.18);color:var(--warn)}
+.asum{font-size:14px;font-weight:600;margin-top:4px}
+.aprev{font-size:13.5px;color:var(--muted);white-space:pre-wrap;margin-top:4px;max-height:7.5em;overflow:hidden}
+.adiff{font-size:13.5px;margin-top:6px}
+.adiff .dl{margin:2px 0}
+.adiff .dtext{margin-top:4px;padding:6px 8px;background:var(--fill);border-radius:8px;white-space:pre-wrap}
+.adiff ins{display:block;text-decoration:none;color:var(--ok)}
+.adiff .dl ins{display:inline}
+.adiff del{display:block;color:var(--danger);opacity:.85}
+.adiff .dl del{display:inline}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:10px}
 .help{font-size:13px;color:var(--muted);background:var(--card);border:0;border-radius:12px;padding:12px 14px;margin-top:8px;white-space:pre-wrap;font-family:ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:0}
 .preview{background:var(--card);border:0;border-radius:12px;max-height:60vh;overflow:auto}
 .preview .sheet{padding:12px 14px 20px;font-size:17px}
@@ -566,6 +597,12 @@ const NORM = {
     x.name = str(x.name) || 'Playlist'; x.date = /^\d{4}-\d{2}-\d{2}$/.test(str(x.date)) ? str(x.date) : ''; x.notes = str(x.notes);
     x.items = (Array.isArray(x.items) ? x.items : []).filter(i => i && typeof i === 'object' && (i.type === 'note' || i.songId))
       .map(i => i.type === 'note' ? { ...i, text: str(i.text) } : { ...i, type: 'song', transpose: parseInt(i.transpose) || 0 });
+    const afsN = a => ({ text: str(a.text), key: str(a.key), bpm: Math.max(0, Math.min(260, parseInt(a.bpm) || 0)), form: str(a.form), section: str(a.section), skip: !!a.skip });
+    x.items.forEach(i => {
+      if (!i.afspraak || typeof i.afspraak !== 'object' || Array.isArray(i.afspraak)) { delete i.afspraak; return; }
+      const a = i.afspraak; i.afspraak = { ...afsN(a), src: str(a.src), at: +a.at || 0, prev: (Array.isArray(a.prev) ? a.prev : []).filter(q => q && typeof q === 'object').slice(0, 5).map(q => ({ ...afsN(q), at: +q.at || 0 })) };
+    });
+    if (x.afsDoc && (typeof x.afsDoc !== 'object' || !x.afsDoc.id)) delete x.afsDoc;
     return x;
   },
   notes(x) {
@@ -1068,13 +1105,13 @@ const Metro = {
   },
   setBpm(n) { this.bpm = Math.max(30, Math.min(260, Math.round(n) || 80)); this.update(); },
   tap() { const now = performance.now(); this.taps = this.taps.filter(t => now - t < 2500); this.taps.push(now); if (this.taps.length >= 2) this.setBpm(60000 / ((this.taps[this.taps.length - 1] - this.taps[0]) / (this.taps.length - 1))); },
-  forSong(song) {
+  forSong(song, bpm) {
     this.song = song || null;
-    if (song) { const t = parseInt(song.tempo); if (t) this.bpm = Math.max(30, Math.min(260, t)); if (TIME_BEATS[song.time]) this.beats = TIME_BEATS[song.time]; }
+    if (song) { const t = parseInt(bpm || song.tempo); if (t) this.bpm = Math.max(30, Math.min(260, t)); if (TIME_BEATS[song.time]) this.beats = TIME_BEATS[song.time]; }
     this.update();
   },
-  open(song) {
-    if (song !== undefined) this.forSong(song);
+  open(song, bpm) {
+    if (song !== undefined) this.forSong(song, bpm);
     if (!this.el) {
       this.el = document.createElement('div'); this.el.className = 'metro'; document.body.appendChild(this.el);
       this.el.innerHTML = `<div class="mh"><b>${METRO_ICON} Metronoom</b><span class="muted" id="mSong" style="font-size:13px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><button class="x" id="mClose" aria-label="Sluiten">✕</button></div>
@@ -1781,7 +1818,8 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
     toast(lijkt ? 'Toegevoegd ✔ Dit lied lijkt op een lied dat er al in stond: zie Meer → Dubbele liederen' : 'Toegevoegd ✔', lijkt ? 5000 : 2400);
     const one = R.made[0]; go('#/song/' + one.id);
     // Een liturgie in Muzikale afspraken: staan er liederen in, dan meteen aanbieden er een playlist van te maken
-    if (mapOf(one) === 'afspraken') setTimeout(() => { if (location.hash === '#/song/' + one.id && !$('#modalBg')) liturgyPlaylist(one, true); }, 700);
+    // Staan er afspraken per lied in en is er al een playlist voor? Dan aanbieden om ze te koppelen.
+    if (mapOf(one) === 'afspraken') setTimeout(() => { if (location.hash === '#/song/' + one.id && !$('#modalBg')) afsFromDoc(one, true); }, 700);
     return;
   }
   if (R.skipped.length) console.info('Overgeslagen:', R.skipped);
@@ -2454,7 +2492,8 @@ function openViewer(ctx) {
   const onVis = () => { if (document.visibilityState === 'visible') keepAwake(); };
   document.addEventListener('visibilitychange', onVis);
   cleanup.push(() => { document.removeEventListener('visibilitychange', onVis); wakeLock?.release?.(); wakeLock = null; });
-  if (Metro.el) Metro.forSong(song);
+  const afsTempo = () => item?.afspraak?.bpm || 0; // in een playlist: het afgesproken tempo
+  if (Metro.el) Metro.forSong(song, afsTempo());
   cleanup.push(() => { if (Metro.song === song) { Metro.song = null; Metro.update(); } });
 
   app.innerHTML = `<header class="top"><a class="icon plain" href="${back}" aria-label="Terug">${ico('back')}</a>
@@ -2488,10 +2527,10 @@ function openViewer(ctx) {
       <div class="grp${vs.capo ? ' capo-on' : ''}"><select id="capo" title="Capo">${Array.from({ length: 10 }, (_, i) => `<option value="${i}" ${i === vs.capo ? 'selected' : ''}>${i ? 'Capo ' + i : 'Geen capo'}</option>`).join('')}</select></div>` : ''}
       ${textMode ? '<div class="grp"><button id="fDown" title="Kleiner">A−</button><button id="fUp" title="Groter">A+</button></div>' : ''}
       ${hasText && textMode ? `<div class="grp"><button id="chT" class="${vs.chords ? 'on' : ''}" title="${zang ? 'Zangersweergave staat aan. Tik om bij dit lied toch de akkoorden te zien.' : 'Akkoorden tonen/verbergen'}">Akk</button></div>` : ''}
-      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${song.tempo ? ' ' + esc(song.tempo) : ''}</button><button id="chBook" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek"><span class="chordico">${chordIco()}</span></button>
+      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${afsTempo() || song.tempo ? ' ' + esc(afsTempo() || song.tempo) : ''}</button><button id="chBook" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek"><span class="chordico">${chordIco()}</span></button>
         <button id="auto" class="${vs.auto ? 'on' : ''}" title="Automatisch scrollen" aria-label="Automatisch scrollen">${ico(vs.auto ? 'pause' : 'down')}</button>${vs.auto ? `<button id="sDown">−</button><span class="muted" style="min-width:18px;text-align:center">${S.settings.speed}</span><button id="sUp">+</button>` : ''}</div>
       ${(hasText || lyr) && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
-      ${mapOf(song) === 'afspraken' ? `<div class="grp"><button id="mkPl" title="Maak een playlist van de liederen in deze liturgie">${ico('list', 20)} Playlist maken</button></div>` : ''}
+      ${mapOf(song) === 'afspraken' ? `<div class="grp"><button id="mkPl" title="Maak een playlist van de liederen in deze liturgie">${ico('list', 20)} Playlist maken</button></div><div class="grp"><button id="afsDoc" title="De afspraken per lied koppelen aan een playlist">📅 Afspraken koppelen</button></div>` : ''}
       ${mapOf(song) === 'afspraken' && !pl ? `<div class="grp"><button id="delDoc" class="del" title="Deze afspraak verwijderen">${ico('trash', 20)} Verwijderen</button></div>` : ''}
       <div class="grp"><button id="fs" title="Volledig scherm" aria-label="Volledig scherm">${ico('expand')}</button></div>
       ${vs.steps && akk ? `<div class="grp"><button id="keep" title="Deze toonsoort vast opslaan" style="font-size:14px">💾 ${pl ? 'Bewaard in playlist' : 'Opslaan in ' + esc(sound || 'deze toon')}</button></div>` : ''}
@@ -2506,13 +2545,14 @@ function openViewer(ctx) {
     // de akkoorden zoals je ze nu speelt (met toon en capo), ook als ze even verborgen zijn
     on('chBook', () => chordBookDialog(hasText ? transposeText(song.content, vs.steps - vs.capo, useFlat(baseKey ? keyAfter(baseKey, vs.steps - vs.capo) : '', song.content)) : ''));
     on('drawT', () => { vs.drawing = !vs.drawing; ink?.setDrawing(vs.drawing); if (vs.drawing && !penSeen && S.settings.finger === 'auto') toast('Schrijf met je pen of vinger. Gum: 🧽 of de knop op je S Pen.', 3500); drawBar(); });
-    on('metroBtn', () => Metro.open(song));
+    on('metroBtn', () => Metro.open(song, afsTempo()));
     on('auto', () => { vs.auto = !vs.auto; vs.auto ? startAuto() : stopAuto(); drawBar(); });
     on('sDown', () => { S.settings.speed = Math.max(1, S.settings.speed - 1); saveSettings(); drawBar(); });
     on('sUp', () => { S.settings.speed = Math.min(10, S.settings.speed + 1); saveSettings(); drawBar(); });
     on('mT', () => { vs.mode = 'text'; drawAll(); }); on('mP', () => { vs.mode = 'pdf'; drawAll(); });
     on('fs', toggleFullscreen);
     on('delDoc', async () => { if (!await confirmDeleteSong(song)) return; await deleteSong(song); toast('Verwijderd'); go('#/songs'); });
+    on('afsDoc', () => afsFromDoc(song));
     on('mkPl', async () => { const b = $('#mkPl'); b.disabled = true; b.textContent = 'Zoeken…'; try { await liturgyPlaylist(song); } finally { if (alive) drawBar(); } });
     on('keep', async () => {
       if (pl) { toast('De toonsoort wordt al per playlist onthouden ✔'); return; }
@@ -2538,16 +2578,17 @@ function openViewer(ctx) {
     const body = $('#body');
     if (vs.lyrWait) { body.innerHTML = '<div class="sheet"><div class="muted">Tekst ophalen…</div></div>'; return; }
     // De post-it staat boven het blad, niet erin: zo verschuift wat je op het blad schreef niet als de post-it groter wordt
-    const note = postitHtml(song);
+    const note = postitHtml(song), afs = item ? afsBlockHtml(item.afspraak) : '';
     if (vs.mode === 'pdf' && song.pdfId) {
-      body.innerHTML = `<div class="pdfwrap">${note ? `<div style="padding:0 8px">${note}</div>` : ''}<div id="pdfc"><div id="pages"></div></div></div>`;
+      body.innerHTML = `<div class="pdfwrap">${note || afs ? `<div style="padding:0 8px">${afs}${note}</div>` : ''}<div id="pdfc"><div id="pages"></div></div></div>`;
       attachInk($('#pdfc'));
       renderAttachment($('#pages'), song.pdfId, cleanup, song.pages);
     } else {
-      body.innerHTML = `${note ? `<div class="postwrap">${note}</div>` : ''}<div class="sheet" id="sheet">${hasText || lyr ? renderSong(shapeText(), vs.chords) : `<div class="empty-state">Nog geen tekst. <a href="#/edit/${song.id}" style="color:var(--accent)">Tik hier om tekst toe te voegen.</a></div>`}</div>`;
+      body.innerHTML = `${note || afs ? `<div class="postwrap">${afs}${note}</div>` : ''}<div class="sheet" id="sheet">${hasText || lyr ? renderSong(shapeText(), vs.chords) : `<div class="empty-state">Nog geen tekst. <a href="#/edit/${song.id}" style="color:var(--accent)">Tik hier om tekst toe te voegen.</a></div>`}</div>`;
       attachInk($('#sheet'));
     }
     const pi = $('#postit'); if (pi) { paintPostit(pi, song.postitInk); pi.onclick = openPostit; }
+    if (item) bindAfsBlock(body, pl, ctx.index, () => { const b = $('#metroBtn'); if (b) b.innerHTML = METRO_ICON + (afsTempo() || song.tempo ? ' ' + esc(afsTempo() || song.tempo) : ''); });
   };
   const openPostit = () => postitDialog(song, drawBody);
   const drawAll = () => { drawBar(); drawBody(); };
@@ -2621,8 +2662,9 @@ function pedalHandler(goto) {
 function showNoteItem(pl, index) {
   const it = pl.items[index];
   app.innerHTML = `<header class="top"><a class="icon plain" href="#/playlist/${pl.id}" aria-label="Terug">${ico('back')}</a><h1>Notitie<small>${esc(pl.name)} · ${esc(niceDate(pl.date))}</small></h1></header>
-    <div class="notepage">${esc(it.text || '')}</div><div style="height:70px"></div>
+    ${it.afspraak ? `<div class="postwrap">${afsBlockHtml(it.afspraak)}</div>` : ''}<div class="notepage">${esc(it.text || '')}</div><div style="height:70px"></div>
     <div class="playfoot"><button id="prev" ${index === 0 ? 'disabled' : ''}>◀ Vorige</button><span class="pos">${index + 1} / ${pl.items.length}</span><button id="next" ${index >= pl.items.length - 1 ? 'disabled' : ''}>Volgende ▶</button></div>`;
+  bindAfsBlock(app, pl, index);
   $('#prev').onclick = () => go(`#/play/${pl.id}/${index - 1}`);
   $('#next').onclick = () => go(`#/play/${pl.id}/${index + 1}`);
   const onKey = pedalHandler(d => (d > 0 ? $('#next') : $('#prev'))?.click());
@@ -2766,10 +2808,12 @@ VIEWS.playlists = () => {
 function playlistText(pl) {
   let n = 0;
   const lines = pl.items.filter(Boolean).map(it => {
-    if (it.type === 'note') return `   (${(it.text || '').split('\n')[0]})`;
+    const sm = it.afspraak ? afsSummary(it.type === 'note' ? it.afspraak : { ...it.afspraak, key: '' }).replace('🚫 ', '') : ''; // de toon staat al achter de titel
+    const af = sm ? `\n      ${sm}` : '';
+    if (it.type === 'note') return `   (${(it.text || '').split('\n')[0]})${af}`;
     const s = songById(it.songId), k = s ? songKey(s) : '';
     if (s && mapOf(s) === 'afspraken') return `   (${s.title})`; // bijv. de liturgie bovenaan
-    return `${++n}. ${s?.number ? 'Opw ' + s.number + ' – ' : ''}${s?.title || '?'}${k ? ' (' + keyAfter(k, it.transpose || 0) + ')' : ''}`;
+    return `${++n}. ${s?.number ? 'Opw ' + s.number + ' – ' : ''}${s?.title || '?'}${k ? ' (' + keyAfter(k, it.transpose || 0) + ')' : ''}${af}`;
   });
   return `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}\n\n${lines.join('\n')}${pl.notes ? '\n\n' + pl.notes : ''}`.trim();
 }
@@ -2837,22 +2881,27 @@ VIEWS.playlist = id => {
     <button class="icon" id="share" title="Delen via WhatsApp of e-mail" aria-label="Delen">${ico('share')}</button><button class="btn" id="start" ${pl.items.length ? '' : 'disabled'} style="padding:8px 14px">${ico('play', 18)} Start</button></header>
   <div class="wrap">
     <div class="grid2"><div><label class="f">Naam</label><input type="text" id="pn" value="${esc(pl.name)}"></div><div><label class="f">Datum</label><input type="date" id="pd" value="${esc(pl.date)}"></div></div>
-    <div style="margin:14px 0 8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec" id="addS">＋ Liederen</button><button class="btn sec" id="addN">＋ Notitie</button></div>
+    <div style="margin:14px 0 8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec" id="addS">＋ Liederen</button><button class="btn sec" id="addN">＋ Notitie</button><button class="btn sec" id="addA">📅 Afspraken inlezen</button></div>
+    <div id="afsInfo"></div>
     <div id="items"></div>
     <label class="f">Algemene aantekeningen bij deze dienst</label><textarea id="pnotes" placeholder="Bijv. thema, wie speelt wat, opstelling…">${esc(pl.notes)}</textarea>
     <div class="row-actions"><button class="btn sec" id="dup">Kopie maken</button><button class="btn danger" id="del">Playlist verwijderen</button></div>
   </div>`;
   const draw = () => {
     $('#items').innerHTML = pl.items.map((it, i) => {
-      if (it.type === 'note') return `<div class="pl-item noteitem"><div class="ord"><button data-up="${i}">▲</button><button data-dn="${i}">▼</button></div>
-        <div class="main" data-open="${i}"><div class="t">📝 Notitie</div><div class="s" style="white-space:pre-wrap">${esc((it.text || '').slice(0, 140))}</div></div>
-        <button class="x" data-edit="${i}" aria-label="Bewerken">${ico('pencil', 18)}</button><button class="x" data-rm="${i}" aria-label="Weghalen">${ico('close', 18)}</button></div>`;
+      const a = it.afspraak, sec = a?.section ? `<div class="pl-sec">${esc(a.section)}</div>` : '';
+      const afl = a ? `<div class="afl${a.skip ? ' skip' : ''}">📅 ${esc(afsSummary(a) || (a.text || '').split('\n')[0])}</div>` : '';
+      const isDoc = it.type !== 'note' && mapOf(songById(it.songId) || {}) === 'afspraken'; // de liturgie zelf krijgt geen afspraak
+      const afb = isDoc ? '' : `<button class="x afb${a ? ' on' : ''}" data-afs="${i}" aria-label="Afspraak" title="Afspraak bij dit lied">📅</button>`;
+      if (it.type === 'note') return `${sec}<div class="pl-item noteitem"><div class="ord"><button data-up="${i}">▲</button><button data-dn="${i}">▼</button></div>
+        <div class="main" data-open="${i}"><div class="t">📝 Notitie</div><div class="s" style="white-space:pre-wrap">${esc((it.text || '').slice(0, 140))}</div>${afl}</div>
+        ${a ? afb : ''}<button class="x" data-edit="${i}" aria-label="Bewerken">${ico('pencil', 18)}</button><button class="x" data-rm="${i}" aria-label="Weghalen">${ico('close', 18)}</button></div>`;
       const s = songById(it.songId); const k = s ? songKey(s) : '';
       const key = k ? keyAfter(k, it.transpose || 0) : (it.transpose ? (it.transpose > 0 ? '+' : '') + it.transpose : '');
-      return `<div class="pl-item"><div class="ord"><button data-up="${i}">▲</button><button data-dn="${i}">▼</button></div>
+      return `${sec}<div class="pl-item${a?.skip ? ' skipitem' : ''}"><div class="ord"><button data-up="${i}">▲</button><button data-dn="${i}">▼</button></div>
         <span class="num ${s?.number ? '' : 'empty'}">${esc(s?.number || '')}</span>
-        <div class="main" data-open="${i}"><div class="t">${esc(s?.title || '(verwijderd lied)')}</div><div class="s">${key ? 'Toon ' + esc(key) : '&nbsp;'}${it.transpose ? ` <span class="muted">(${it.transpose > 0 ? '+' : ''}${it.transpose})</span>` : ''}${s?.tempo ? ' · ♩ ' + esc(s.tempo) : ''}</div></div>
-        <button class="x" data-rm="${i}" aria-label="Weghalen">${ico('close', 18)}</button></div>`;
+        <div class="main" data-open="${i}"><div class="t">${esc(s?.title || '(verwijderd lied)')}</div><div class="s">${key ? 'Toon ' + esc(key) : '&nbsp;'}${it.transpose ? ` <span class="muted">(${it.transpose > 0 ? '+' : ''}${it.transpose})</span>` : ''}${a?.bpm || s?.tempo ? ' · ♩ ' + esc(a?.bpm || s.tempo) : ''}</div>${afl}</div>
+        ${afb}<button class="x" data-rm="${i}" aria-label="Weghalen">${ico('close', 18)}</button></div>`;
     }).join('') || '<div class="empty-state">Nog leeg. Voeg liederen toe met <b>＋ Liederen</b>.</div>';
     $('#start').disabled = !pl.items.length;
     $$('[data-open]').forEach(el => el.onclick = () => go(`#/play/${pl.id}/${el.dataset.open}`));
@@ -2860,6 +2909,9 @@ VIEWS.playlist = id => {
     $$('[data-up]').forEach(b => b.onclick = async () => { const i = +b.dataset.up; if (i > 0) { [pl.items[i - 1], pl.items[i]] = [pl.items[i], pl.items[i - 1]]; await savePlaylist(pl); draw(); } });
     $$('[data-dn]').forEach(b => b.onclick = async () => { const i = +b.dataset.dn; if (i < pl.items.length - 1) { [pl.items[i + 1], pl.items[i]] = [pl.items[i], pl.items[i + 1]]; await savePlaylist(pl); draw(); } });
     $$('[data-edit]').forEach(b => b.onclick = () => noteItemDialog(+b.dataset.edit));
+    $$('[data-afs]').forEach(b => b.onclick = () => afspraakDialog(pl, +b.dataset.afs, draw));
+    const d = pl.afsDoc && songById(pl.afsDoc.id);
+    $('#afsInfo').innerHTML = d ? `<p class="pmsg" style="margin:0 0 10px">📅 Afspraken uit <a href="#/song/${d.id}" style="color:var(--accent)">${esc(d.title)}</a> · ingelezen ${esc(new Date(pl.afsDoc.at).toLocaleString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}. Nieuwe versie na de oefenavond? Tik op <b>📅 Afspraken inlezen</b>.</p>` : '';
   };
   const noteItemDialog = idx => {
     const cur = idx >= 0 ? pl.items[idx] : null;
@@ -2873,6 +2925,7 @@ VIEWS.playlist = id => {
   $('#pnotes').oninput = e => { pl.notes = e.target.value; save(); };
   $('#addS').onclick = () => songPicker(async ids => { ids.forEach(sid => pl.items.push({ type: 'song', songId: sid, transpose: 0 })); await savePlaylist(pl); draw(); });
   $('#addN').onclick = () => noteItemDialog(-1);
+  $('#addA').onclick = () => afsPick(pl);
   $('#start').onclick = () => go(`#/play/${pl.id}/0`);
   $('#share').onclick = () => sharePlaylist(pl);
   $('#dup').onclick = async () => { const c = { ...structuredClone(pl), id: uid(), name: pl.name + ' (kopie)', date: nextSunday(), created: Date.now() }; await savePlaylist(c); go('#/playlist/' + c.id); };
@@ -2943,6 +2996,10 @@ const MANUAL = [
     <li>Zet een liturgie (PDF, Word of tekst) in de map <b>Muzikale afspraken</b>.</li>
     <li>Staan er liederen in, zoals "Opw 252" of "Psalm 42: 1, 3"? Dan biedt de app aan om er meteen een <b>playlist</b> van te maken. Jij kiest wat erin komt.</li>
     <li>Later kan dat ook met de knop <b>Playlist maken</b> bovenin het document.</li>
+    <li><b>Afspraken per lied:</b> zet het document met muzikale afspraken ook in <b>Muzikale afspraken</b>, of tik in de playlist op <b>📅 Afspraken inlezen</b>. De app knipt het op per lied (kopjes zoals <i>“Opw 252 Heer doorgrond mijn hart – toonsoort C – 92 bpm”</i>) en koppelt elk stuk aan het lied in de playlist. Je ziet eerst wat er gevonden is en kiest zelf.</li>
+    <li>Tijdens het spelen staat de afspraak bovenaan het lied, met toon, tempo en volgorde. Tik erop om hem in of uit te klappen. De metronoom neemt het afgesproken tempo over.</li>
+    <li><b>Na de oefenavond:</b> lees het nieuwe document gewoon opnieuw in. Je ziet per lied wat er veranderd is (<span style="color:var(--danger)">oud</span> → <span style="color:var(--ok)">nieuw</span>). De vorige versie blijft bewaard.</li>
+    <li>Zelf iets aanpassen? Tik bij een lied in de playlist (of boven het lied) op <b>📅</b>.</li>
     <li>Een afspraak weg? Tik bovenin op <b>Verwijderen</b>.</li></ul>`],
   ['🗒️', 'Notities', `<ul>
     <li>Tik bij <b>Notities</b> op <b>＋</b>.</li>
@@ -3189,7 +3246,9 @@ function litRefs(text) {
       if (vm) { verses = vm[1].replace(/\s+/g, ' ').trim(); rest = rest.slice(vm[0].length); }
       else { let lm; while ((lm = rest.match(/^\s*(?:,|&|\+|\/|en\b)\s*0*(\d{1,4})(?!\d)(?!\s*:)/i))) { nums.push(String(+lm[1])); rest = rest.slice(lm[0].length); } } // "Opw 252, 281 en 427"
       // de titel loopt tot de volgende kolom van de tabel (een groot gat)
-      const title = nums.length > 1 ? '' : rest.split(/\s{3,}|\t/)[0].replace(/^[\s\-–—.:,)]+/, '').replace(/[\s\-–—,;:(]+$/, '').trim();
+      let title = nums.length > 1 ? '' : rest.split(/\s{3,}|\t/)[0].replace(/^[\s\-–—.:,)]+/, '').replace(/[\s\-–—,;:(]+$/, '').trim();
+      // "Heer doorgrond mijn hart – toonsoort C – 92 bpm": alleen de titel
+      title = title.split(/\s+[–—-]\s+|\s*\|\s*/).filter((x, k, a) => !a.slice(0, k + 1).some(y => /toonsoort|toon\b|key\b|bpm|tempo|capo/i.test(y))).join(' – ').trim();
       // waar het voor is ("Openingslied", "Zingen"): het stuk ervoor op dezelfde regel
       const pre = line.slice(0, m.index).split(/\s{3,}|\t/).map(x => x.trim()).filter(Boolean).pop() || '';
       const role = !i && pre.length <= 30 && !/\d/.test(pre) ? pre.replace(/[:\-–]+$/, '').trim() : '';
@@ -3313,8 +3372,274 @@ async function liturgyPlaylist(doc, auto = false) {
       if (r.verses) verses.push(`${LIT_LABEL[r.b]} ${r.num}: ${r.verses}`);
     }
     const p = { id: uid(), name: $('#lName', m).value.trim() || doc.title || 'Playlist', date: $('#lDate', m).value, items, notes: verses.length ? 'Verzen:\n' + verses.join('\n') : '', created: Date.now(), fromDoc: doc.id };
-    await savePlaylist(p); closeModal(); toast('Playlist gemaakt ✔'); go('#/playlist/' + p.id);
+    await savePlaylist(p); closeModal(); toast('Playlist gemaakt ✔');
+    if (afsHasInfo(parseAfspraken(text))) goThen('#/playlist/' + p.id, () => setTimeout(() => afsprakenDialog(p, doc), 300));
+    else go('#/playlist/' + p.id);
   };
+}
+
+/* ---------- Muzikale afspraken per lied ----------
+   Het document met afspraken van de bandleider wordt per lied opgeknipt ("Opw 252 Heer doorgrond mijn hart – toonsoort C – 92 bpm"
+   met de regels eronder) en gekoppeld aan dat lied in de playlist. Je ziet altijd eerst wat er gevonden en veranderd is,
+   en kiest zelf: er gebeurt nooit iets vanzelf. Een vorige versie blijft bewaard. */
+const AFS_FORM_TOK = /^(?:[A-F](?:\s*(?:intro|outro|instr\.?|instrumentaal|kort|half|\d))?|intro|outro|bridge|brug|refrein|couplet|vers|chorus|pre-?chorus|tag|coda|slot|einde|tussenspel|instrumentaal|solo|\d+\s*x\s*[A-F]?|[A-F]\s*\d*\s*x)$/i;
+const afsFormLine = l => { const t = l.trim().split(/\s*(?:[–—,→>|\/]|\s-\s)\s*/).filter(Boolean); return t.length >= 3 && t.every(x => AFS_FORM_TOK.test(x)) ? t.join(' – ') : ''; };
+const afsCaps = l => { const t = l.trim(); return t.length >= 4 && t.length <= 60 && /\p{Lu}{3}/u.test(t) && !/\p{Ll}/u.test(t) && !afsFormLine(t); };
+const AFS_SKIP = /\b(?:spelen|zingen)\b[^.\n]{0,30}\bniet\s+mee\b|\bniet\s+(?:mee\s*)?(?:spelen|zingen)\b|\bniet\s+meespelen\b/i;
+function afsKey(t) {
+  const m = String(t).match(/(?:\b[Tt]oonsoort|\b[Tt]oonaard|\b[Tt]oon|\b[Kk]ey|\bTOONSOORT|\bTOON)\s*:?\s*([A-G])(is|es|s|#|b|♯|♭)?(\s*(?:m(?!aj|e)|mineur|mol|klein)\b)?/);
+  if (!m) return '';
+  const acc = { is: '#', '#': '#', '♯': '#', es: 'b', s: 'b', b: 'b', '♭': 'b' }[m[2] || ''] || '';
+  const k = m[1] + acc + (m[3] ? 'm' : '');
+  return keyFromChord(k) ? k : '';
+}
+const afsBpm = t => { const m = String(t).match(/(\d{2,3})\s*bpm\b/i) || String(t).match(/(?:\btempo|♩)\s*[:=]?\s*(\d{2,3})\b/i); const n = m ? +m[1] : 0; return n >= 30 && n <= 260 ? n : 0; };
+function parseAfspraken(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/\s+$/, ''));
+  // "1e couplet": in een PDF staat de e (superscript) als losse regel boven het cijfer. Terugzetten achter het cijfer.
+  for (let i = lines.length - 2; i >= 0; i--) {
+    const sup = lines[i], nx = lines[i + 1], toks = [...sup.matchAll(/\S+/g)];
+    const at = t => [t.index - 1, t.index, t.index - 2].find(c => /\d/.test(nx[c] || '') && !/\d/.test(nx[c + 1] || '')); // het cijfer eronder (de kolommen kloppen niet altijd precies)
+    if (!toks.length || sup.trim().length > 12 || !toks.every(t => /^(?:e|de|ste|er|re|me|nd|rd|st|th)$/i.test(t[0]) && at(t) !== undefined)) continue;
+    let merged = nx; for (const t of toks.reverse()) { const c = at(t) + 1; merged = merged.slice(0, c) + t[0] + merged.slice(c); }
+    lines.splice(i, 2, merged.replace(/(\d(?:e|de|ste|er|re|me|nd|rd|st|th))\s{2,}/gi, '$1 '));
+  }
+  const out = { intro: [], blocks: [] }; let cur = null;
+  for (const raw of lines) {
+    const line = raw.trim(), m = line ? [...line.matchAll(LIT_RE)][0] : null;
+    const pre = m ? line.slice(0, m.index).trim() : '';
+    const head = m && litBundle(m[1]) && line.length <= 180 && (!pre || /^[\d.)•*–-]+$/.test(pre) || (pre.length <= 30 && /[:–-]$/.test(pre)));
+    if (head) {
+      const ref = litRefs(line)[0]; if (!ref) { (cur ? cur.lines : out.intro).push(line); continue; }
+      // een kopje in hoofdletters vlak erboven ("BLOK VAN DRIE LIEDEREN") hoort bij dit lied
+      const prevLines = cur ? cur.lines : out.intro; let section = '';
+      while (prevLines.length && !prevLines[prevLines.length - 1]) prevLines.pop();
+      if (prevLines.length && afsCaps(prevLines[prevLines.length - 1])) section = prevLines.pop();
+      const title = (ref.title || '').split(/\s+[–—-]\s+|\s*\|\s*/).filter((x, i, a) => !a.slice(0, i + 1).some(y => /toonsoort|toon\b|key\b|bpm|tempo|capo/i.test(y))).join(' – ').trim();
+      cur = { ref, head: line, title, section, key: afsKey(line), bpm: afsBpm(line), form: '', lines: [] };
+      out.blocks.push(cur); continue;
+    }
+    if (!cur) { out.intro.push(line); continue; }
+    const f = afsFormLine(line);
+    if (f && !cur.form) { cur.form = f; continue; }
+    cur.lines.push(line);
+  }
+  for (const b of out.blocks) {
+    while (b.lines.length && !b.lines[b.lines.length - 1]) b.lines.pop();
+    while (b.lines.length && !b.lines[0]) b.lines.shift();
+    b.lines = b.lines.filter((l, i, a) => l || a[i - 1]); // geen dubbele lege regels
+    const body = b.lines.join('\n');
+    b.key ||= afsKey(body); b.bpm ||= afsBpm(body);
+    b.text = body; b.skip = AFS_SKIP.test(body);
+  }
+  return out;
+}
+const afsHasInfo = p => p.blocks.some(b => b.text || b.key || b.bpm || b.form);
+const afsRefText = r => `${LIT_LABEL[r.b]} ${r.num}${r.verses ? ': ' + r.verses : ''}${r.title ? ' ' + r.title : ''}`;
+const afsFields = a => a ? { text: a.text || '', key: a.key || '', bpm: a.bpm || 0, form: a.form || '', section: a.section || '', skip: !!a.skip } : null;
+const afsSame = (a, b) => !!a && !!b && ['text', 'key', 'bpm', 'form', 'section', 'skip'].every(k => (a[k] || '') === (b[k] || ''));
+const afsSummary = a => [a.skip ? '🚫 niet meespelen' : '', a.key, a.bpm ? a.bpm + ' bpm' : '', a.form].filter(Boolean).join(' · ');
+// Welk onderdeel van de playlist hoort bij elk lied uit het document
+function afsMatch(pl, blocks) {
+  const used = new Set();
+  const free = (it, i) => !used.has(i) && !(it.type !== 'note' && mapOf(songById(it.songId) || {}) === 'afspraken');
+  return blocks.map(b => {
+    const ids = new Set(litCandidates(b.ref).map(s => s.id));
+    let i = pl.items.findIndex((it, j) => free(it, j) && it.type !== 'note' && ids.has(it.songId));
+    if (i < 0) i = pl.items.findIndex((it, j) => free(it, j) && it.type === 'note' && litRefs((it.text || '').split('\n')[0]).some(r => r.b === b.ref.b && r.num === b.ref.num));
+    if (i < 0 && b.title && litNorm(b.title).length >= 6) {
+      const nt = litNorm(b.title);
+      i = pl.items.findIndex((it, j) => { if (!free(it, j) || it.type === 'note') return false; const st = litNorm(songById(it.songId)?.title); return st.length >= 6 && (nt.startsWith(st) || st.startsWith(nt)); });
+    }
+    if (i >= 0) used.add(i);
+    return i;
+  });
+}
+// Kleine regel-voor-regel vergelijking: wat is weg (doorgestreept) en wat is nieuw
+function lineDiff(a, b) {
+  const A = a ? a.split('\n') : [], B = b ? b.split('\n') : [], n = A.length, m = B.length;
+  const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && A[i] === B[j]) { out.push(['=', A[i]]); i++; j++; }
+    else if (i < n && (j >= m || L[i + 1][j] >= L[i][j + 1])) out.push(['-', A[i++]]); // eerst wat weg is, dan wat nieuw is
+    else out.push(['+', B[j++]]);
+  }
+  return out;
+}
+function afsDiffHtml(o, n) {
+  const f = (label, x, y) => (x || '') !== (y || '') ? `<div class="dl"><span class="muted">${label}:</span> ${x ? `<del>${esc(x)}</del> → ` : ''}<ins>${esc(y || '(geen)')}</ins></div>` : '';
+  const lines = lineDiff(o.text, n.text).filter(([t]) => t !== '=');
+  return f('Toon', o.key, n.key) + f('Tempo', o.bpm ? o.bpm + ' bpm' : '', n.bpm ? n.bpm + ' bpm' : '') + f('Volgorde', o.form, n.form) + f('Kopje', o.section, n.section)
+    + (o.skip !== n.skip ? `<div class="dl"><ins>${n.skip ? 'Nu: niet meespelen' : 'Nu: wel meespelen'}</ins></div>` : '')
+    + (lines.length ? `<div class="dtext">${lines.map(([t, l]) => t === '+' ? `<ins>${esc(l) || '&nbsp;'}</ins>` : `<del>${esc(l) || '&nbsp;'}</del>`).join('')}</div>` : '');
+}
+// De transpositie waarmee het lied in de afgesproken toonsoort klinkt (alleen als de toon van het lied bekend is)
+function stepsToKey(song, key) {
+  const from = songKey(song), a = NOTE_IDX[keyFromChord(from).replace(/m$/, '')], b = NOTE_IDX[keyFromChord(key).replace(/m$/, '')];
+  if (a === undefined || b === undefined) return null;
+  let d = ((b - a) % 12 + 12) % 12; if (d > 6) d -= 12; return d;
+}
+function afsApply(it, fresh, src) {
+  const old = afsFields(it.afspraak), prev = it.afspraak?.prev || [];
+  it.afspraak = { ...fresh, src: src || '', at: Date.now(), prev: old && !afsSame(old, fresh) ? [{ ...old, at: it.afspraak.at || 0 }, ...prev].slice(0, 5) : prev };
+}
+async function afsprakenDialog(pl, doc) {
+  const text = await litText(doc), P = parseAfspraken(text);
+  if (!P.blocks.length) return toast(attachKind(doc) === 'image' && doc.pdfId && !(doc.content || '').trim() ? 'Van een foto kan ik de afspraken niet lezen. Met een PDF of Word-bestand lukt het wel.' : 'Geen liederen gevonden in dit document. Ik zoek naar kopjes zoals “Opw 252 …” of “JdH 593 …”.', 5000);
+  const idx = afsMatch(pl, P.blocks);
+  const rows = P.blocks.map((b, k) => {
+    const i = idx[k], it = i >= 0 ? pl.items[i] : null, fresh = afsFields(b), old = afsFields(it?.afspraak);
+    const cands = i < 0 ? litCandidates(b.ref) : [];
+    const state = !it ? 'los' : !old ? 'nieuw' : afsSame(old, fresh) ? 'gelijk' : 'anders';
+    return { b, i, it, fresh, old, cands, state, on: state !== 'gelijk' };
+  });
+  const keyable = rows.some(r => r.it && r.it.type !== 'note' && r.fresh.key && stepsToKey(songById(r.it.songId) || {}, r.fresh.key) !== null);
+  const changed = rows.filter(r => r.state === 'anders').length, again = rows.some(r => r.old);
+  const m = modal(`<h2>📅 Afspraken koppelen</h2>
+    <p class="muted" style="margin-top:0">Uit “${esc(doc.title)}” voor de playlist <b>${esc(pl.name)}</b>. ${again ? `${changed ? `<b>${changed}</b> ${changed === 1 ? 'lied heeft' : 'liederen hebben'} nieuwe afspraken.` : 'Er is niets veranderd sinds de vorige keer.'} De vorige versie blijft bewaard.` : 'Vink uit wat je niet wilt.'}</p>
+    ${keyable ? `<label class="pick" style="padding:8px 0;border:0"><input type="checkbox" id="aKey" checked><span>Toonsoort uit de afspraken overnemen in de playlist</span></label>` : ''}
+    <div id="aRows"></div>
+    <div class="actions stick"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="aOk">Koppelen</button></div>`);
+  const tag = { nieuw: '<span class="atag new">Nieuw</span>', anders: '<span class="atag chg">Gewijzigd</span>', gelijk: '<span class="atag">Ongewijzigd</span>', los: '' };
+  const rowHtml = (r, k) => {
+    const s = r.it && r.it.type !== 'note' ? songById(r.it.songId) : null, sum = afsSummary(r.fresh);
+    const where = r.it ? `<div class="m ok">✔ ${r.it.type === 'note' ? 'Notitie in de playlist' : esc((s?.number ? s.number + ' ' : '') + (s?.title || ''))} · plek ${r.i + 1}</div>`
+      : r.cands.length ? `<div class="m no">Staat niet in de playlist: wordt toegevoegd</div>` : `<div class="m no">Niet in je liedboek: komt als notitie in de playlist</div>`;
+    return `<div class="lrow ${r.on ? '' : 'off'}" data-k="${k}"><input type="checkbox" data-on ${r.on ? 'checked' : ''} aria-label="Meenemen">
+      <div class="main">${r.b.section ? `<div class="w">${esc(r.b.section)}</div>` : ''}<div class="t">${esc(afsRefText({ ...r.b.ref, title: r.b.title }))} ${tag[r.state]}</div>${where}
+        ${sum ? `<div class="asum">${esc(sum)}</div>` : ''}
+        ${r.state === 'anders' ? `<div class="adiff">${afsDiffHtml(r.old, r.fresh)}</div>` : r.fresh.text && r.state !== 'gelijk' ? `<div class="aprev">${esc(r.fresh.text)}</div>` : ''}
+      </div></div>`;
+  };
+  const draw = () => {
+    $('#aRows', m).innerHTML = rows.map(rowHtml).join('');
+    const n = rows.filter(r => r.on).length; $('#aOk', m).textContent = n ? `Koppelen (${n})` : 'Koppelen'; $('#aOk', m).disabled = !n;
+  };
+  draw();
+  $('#aRows', m).addEventListener('change', e => { if (e.target.matches('[data-on]')) { rows[+e.target.closest('[data-k]').dataset.k].on = e.target.checked; draw(); } });
+  $('#aOk', m).onclick = async () => {
+    const setKey = !!$('#aKey', m)?.checked;
+    // eerst de bestaande onderdelen bijwerken, daarna de nieuwe op de goede plek invoegen
+    for (const r of rows) {
+      if (!r.on || !r.it) continue;
+      afsApply(r.it, r.fresh, doc.id);
+      if (setKey && r.it.type !== 'note' && r.fresh.key) { const st = stepsToKey(songById(r.it.songId) || {}, r.fresh.key); if (st !== null) r.it.transpose = st; }
+    }
+    const pref = pl.items.map(it => it.type !== 'note' && mapOf(songById(it.songId) || {})).find(x => x === 'opwAk' || x === 'opwBl');
+    let added = 0;
+    rows.forEach((r, k) => {
+      if (!r.on || r.it) return;
+      const s = r.cands.find(c => mapOf(c) === pref) || r.cands[0];
+      const it = s ? { type: 'song', songId: s.id, transpose: 0 } : { type: 'note', text: `${afsRefText({ ...r.b.ref, title: r.b.title })}\n\nDit lied staat (nog) niet in je liedboek.` };
+      afsApply(it, r.fresh, doc.id);
+      if (setKey && s && r.fresh.key) { const st = stepsToKey(s, r.fresh.key); if (st !== null) it.transpose = st; }
+      // na het vorige lied uit het document dat al in de playlist staat, anders vóór het volgende
+      let at = -1;
+      for (let j = k - 1; j >= 0 && at < 0; j--) if (rows[j].it) at = pl.items.indexOf(rows[j].it) + 1;
+      if (at < 0) for (let j = k + 1; j < rows.length && at < 0; j++) if (rows[j].it) at = pl.items.indexOf(rows[j].it);
+      if (at < 0) at = pl.items.length;
+      pl.items.splice(at, 0, it); r.it = it; added++;
+    });
+    pl.afsDoc = { id: doc.id, title: doc.title, at: Date.now() };
+    await savePlaylist(pl); closeModal();
+    toast(`Afspraken gekoppeld ✔${added ? ` · ${added} toegevoegd aan de playlist` : ''}`, 3000);
+    if (location.hash === '#/playlist/' + pl.id) route(); else go('#/playlist/' + pl.id);
+  };
+}
+// Bij welke playlist hoort dit document waarschijnlijk: dezelfde datum, of dezelfde liederen
+function afsPlaylistsFor(doc, P, text = '') {
+  const d = litDate(doc.title) || litDate(String(text || doc.content || '').slice(0, 600)), today = isoDate(new Date(Date.now() - 7 * 864e5));
+  return S.playlists.map(pl => ({ pl, n: afsMatch(pl, P.blocks).filter(i => i >= 0).length, same: !!d && pl.date === d }))
+    .filter(x => x.same || x.n >= 2 || (P.blocks.length === 1 && x.n === 1))
+    .sort((a, b) => b.same - a.same || b.n - a.n || (b.pl.date >= today) - (a.pl.date >= today) || String(b.pl.date).localeCompare(String(a.pl.date)))
+    .map(x => x.pl);
+}
+// Vanuit het document (Muzikale afspraken): aan welke playlist koppelen?
+async function afsFromDoc(doc, auto = false) {
+  const text = await litText(doc), P = parseAfspraken(text);
+  if (auto && !afsHasInfo(P)) return liturgyPlaylist(doc, true); // alleen een liturgie: dan een playlist maken, zoals altijd
+  if (!P.blocks.length) { if (!auto) toast('Geen liederen gevonden in dit document. Ik zoek naar kopjes zoals “Opw 252 …”.', 4000); return; }
+  const fits = afsPlaylistsFor(doc, P, text), rest = S.playlists.filter(p => !fits.includes(p)).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 12);
+  if (auto && !fits.length) return liturgyPlaylist(doc, true);
+  const btn = p => `<button class="row" data-pl="${p.id}"><div class="main"><div class="t">${esc(p.name)}</div><div class="s">${esc(niceDate(p.date))} · ${p.items.length} onderdelen${p.afsDoc ? ' · 📅 al afspraken' : ''}</div></div>${ico('next', 18)}</button>`;
+  const m = modal(`<h2>📅 Muzikale afspraken</h2>
+    <p class="muted" style="margin-top:0">${auto ? 'In dit document staan afspraken per lied. ' : ''}Aan welke playlist wil je ze koppelen? Je ziet daarna eerst per lied wat er verandert.</p>
+    ${fits.length ? `<label class="f">Past bij</label><div class="alist">${fits.map(btn).join('')}</div>` : ''}
+    ${rest.length ? `<details ${fits.length ? '' : 'open'}><summary class="muted" style="cursor:pointer;margin:12px 0 6px">${fits.length ? 'Andere playlist' : 'Kies een playlist'}</summary><div class="alist">${rest.map(btn).join('')}</div></details>` : ''}
+    <div class="actions"><button class="btn sec" data-close>${auto ? 'Niet nu' : 'Annuleren'}</button><button class="btn sec" id="afNew">Nieuwe playlist maken</button></div>`);
+  $$('[data-pl]', m).forEach(b => b.onclick = () => afsprakenDialog(S.playlists.find(p => p.id === b.dataset.pl), doc));
+  $('#afNew', m).onclick = () => liturgyPlaylist(doc);
+}
+// Vanuit de playlist: welk document?
+function afsPick(pl) {
+  const docs = S.songs.filter(s => mapOf(s) === 'afspraken');
+  const score = d => (litDate(d.title) === pl.date ? 2 : 0) + (pl.afsDoc?.id === d.id ? 1 : 0);
+  docs.sort((a, b) => score(b) - score(a) || (b.created || 0) - (a.created || 0));
+  const m = modal(`<h2>📅 Afspraken inlezen</h2>
+    <p class="muted" style="margin-top:0">Kies het document met de muzikale afspraken. De app zoekt per lied de afspraken op en laat eerst zien wat er verandert.</p>
+    <div class="row-actions" style="margin-top:0"><button class="btn" id="afFile">${ico('plus', 18)} Bestand kiezen (PDF of Word)</button></div>
+    ${docs.length ? `<label class="f">Uit Muzikale afspraken</label><div class="alist">${docs.slice(0, 30).map(d => `<button class="row" data-doc="${d.id}"><div class="main"><div class="t">${esc(d.title)}</div><div class="s">${pl.afsDoc?.id === d.id ? '✔ al gekoppeld · ' : ''}${d.created ? esc(new Date(d.created).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })) : ''}</div></div>${ico('next', 18)}</button>`).join('')}</div>` : ''}
+    <div class="actions"><button class="btn sec" data-close>Annuleren</button></div>`);
+  $$('[data-doc]', m).forEach(b => b.onclick = () => afsprakenDialog(pl, songById(b.dataset.doc)));
+  $('#afFile', m).onclick = async () => {
+    const [f] = await pickInput('.pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain', false, true);
+    if (!f) return;
+    const kind = fileKind(f);
+    if (!['pdf', 'docx', 'text'].includes(kind)) return toast('Kies een PDF, Word-bestand of tekstbestand.');
+    // het document bewaren in Muzikale afspraken, zodat je het later ook helemaal kunt teruglezen
+    const R = { made: [], linked: 0, dup: 0, dupSongs: [], lists: [], skipped: [] };
+    try { await importOne({ name: f.name, kind, tag: '', load: async () => f }, await hashIndex(() => { }), R, false, false, 'afspraken'); }
+    catch (e) { console.warn(e); return toast('Dit bestand kon ik niet lezen.'); }
+    const doc = R.made[0] || R.dupSongs[0]; if (!doc) return toast('Dit bestand kon ik niet lezen.');
+    afsprakenDialog(pl, doc);
+  };
+}
+// Eén afspraak zelf bewerken (bijv. op de oefenavond), of een vorige versie terugzetten
+function afspraakDialog(pl, idx, after) {
+  const it = pl.items[idx]; if (!it) return;
+  const a = afsFields(it.afspraak) || { text: '', key: '', bpm: 0, form: '', section: '', skip: false }, prev = it.afspraak?.prev || [];
+  const s = it.type !== 'note' ? songById(it.songId) : null;
+  const m = modal(`<h2>📅 Afspraak</h2><p class="muted" style="margin-top:0">${esc(s ? (s.number ? s.number + ' ' : '') + s.title : (it.text || '').split('\n')[0])}</p>
+    <div class="grid3"><div><label class="f">Toon</label><input type="text" id="afK" value="${esc(a.key)}" placeholder="bijv. C" autocapitalize="characters"></div>
+      <div><label class="f">Tempo (bpm)</label><input type="number" id="afB" value="${a.bpm || ''}" min="30" max="260" inputmode="numeric"></div>
+      <div><label class="f">Kopje</label><input type="text" id="afS" value="${esc(a.section)}" placeholder="bijv. Blok 1"></div></div>
+    <label class="f">Volgorde</label><input type="text" id="afF" value="${esc(a.form)}" placeholder="bijv. Intro – A – B – A – B – B">
+    <label class="f">Afspraken</label><textarea id="afT" style="min-height:24vh" placeholder="Bijv. intro piano, 2e couplet iedereen erbij…">${esc(a.text)}</textarea>
+    <label class="pick" style="padding:10px 0;border:0"><input type="checkbox" id="afX" ${a.skip ? 'checked' : ''}><span>Niet meespelen (bijv. orgel alleen)</span></label>
+    ${prev.length ? `<details><summary class="muted" style="cursor:pointer">Vorige versie${prev.length > 1 ? 's' : ''} (${prev.length})</summary>${prev.map((p, i) => `<div class="card" style="margin:8px 0;padding:10px 12px"><div class="muted" style="font-size:13px">${p.at ? esc(new Date(p.at).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : 'Eerder'}${afsSummary(p) ? ' · ' + esc(afsSummary(p)) : ''}</div><div style="white-space:pre-wrap;font-size:14px;margin:4px 0 8px">${esc(p.text)}</div><button class="btn sec" data-back="${i}" style="padding:6px 12px;font-size:14px">Deze terugzetten</button></div>`).join('')}</details>` : ''}
+    <div class="actions">${it.afspraak ? '<button class="btn danger" id="afDel">Weghalen</button>' : ''}<button class="btn sec" data-close>Annuleren</button><button class="btn" id="afOk">Opslaan</button></div>`);
+  const done = async () => { await savePlaylist(pl); closeModal(); after?.(); };
+  $('#afOk', m).onclick = async () => {
+    const k = $('#afK', m).value.trim(), key = k ? (afsKey('toon ' + k) || k) : '';
+    const fresh = { text: $('#afT', m).value.replace(/\s+$/, ''), key, bpm: Math.max(0, Math.min(260, parseInt($('#afB', m).value) || 0)), form: $('#afF', m).value.trim(), section: $('#afS', m).value.trim(), skip: $('#afX', m).checked };
+    if (!fresh.text && !fresh.key && !fresh.bpm && !fresh.form && !fresh.section && !fresh.skip) { delete it.afspraak; return done(); }
+    afsApply(it, fresh, 'hand'); await done(); toast('Afspraak bewaard ✔');
+  };
+  $('#afDel', m)?.addEventListener('click', async () => { if (await confirmBox('Afspraak weghalen?', 'De afspraak bij dit lied wordt weggehaald. Het lied blijft in de playlist.', 'Weghalen', 'Annuleren', true)) { delete it.afspraak; await done(); } });
+  $$('[data-back]', m).forEach(b => b.onclick = async () => {
+    const p = prev[+b.dataset.back]; afsApply(it, afsFields(p), 'terug'); it.afspraak.prev = it.afspraak.prev.filter(x => x !== p);
+    await done(); toast('Vorige versie teruggezet ✔');
+  });
+}
+// Het afsprakenblok boven het lied (en boven een notitie in de playlist)
+function afsBlockHtml(a) {
+  if (!a) return '';
+  const open = S.settings.afsOpen !== false, sum = afsSummary(a);
+  return `<div class="afs ${a.skip ? 'skip' : ''}" id="afsBox"><div class="afsh"><button class="afst" id="afsToggle" aria-expanded="${open}"><span class="afsi">📅</span><span class="afss">${a.section ? `<span class="afsec">${esc(a.section)}</span>` : ''}<b>${esc(sum || 'Afspraak')}</b></span><span class="chev">${open ? '▾' : '▸'}</span></button><button class="x" id="afsEdit" aria-label="Afspraak bewerken" title="Afspraak bewerken">${ico('pencil', 17)}</button></div>
+    ${open && a.text ? `<div class="afsb">${esc(a.text)}</div>` : ''}</div>`;
+}
+function bindAfsBlock(root, pl, idx, after) {
+  if (!$('#afsBox', root)) return;
+  const redraw = () => {
+    const b = $('#afsBox', root); if (!b) return;
+    const h = afsBlockHtml(pl.items[idx]?.afspraak);
+    if (h) { b.outerHTML = h; bindAfsBlock(root, pl, idx, after); } else b.remove();
+    after?.();
+  };
+  $('#afsToggle', root).onclick = () => { S.settings.afsOpen = S.settings.afsOpen === false; saveSettings(); redraw(); };
+  $('#afsEdit', root).onclick = () => afspraakDialog(pl, idx, redraw);
 }
 
 const DUP_IGNORE = 'liedboek-geen-dubbel';
