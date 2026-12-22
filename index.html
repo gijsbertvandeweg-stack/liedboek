@@ -634,11 +634,11 @@ const songById = id => S.songs.find(s => s.id === id);
 const isOpw = s => s.source === 'opwekking' || !!s.number;
 const opwSoort = s => s.opwSoort === 'akkoorden' ? 'akkoorden' : 'bladmuziek';
 // Muziekbanken: dezelfde knoppen bij Liederen en bij Liederen kiezen
-const BANKS = { alle: 'Alle', opwAk: 'Opwekking Akkoorden', opwBl: 'Opwekking Bladmuziek', muziek: 'Muziek', overig: 'Overig', afspraken: 'Muzikale afspraken' };
+const BANKS = { alle: 'Alle', opwAk: 'Opwekking Akkoorden', opwBl: 'Opwekking Bladmuziek', muziek: 'Muziek', overig: 'OTH', afspraken: 'Muzikale afspraken' };
 const MAPS = ['opwAk', 'opwBl', 'muziek', 'overig', 'afspraken'];
-const MAP_SHORT = { opwAk: 'Akkoorden', opwBl: 'Bladmuziek', muziek: 'Muziek', overig: 'Overig', afspraken: 'Afspraken' };
+const MAP_SHORT = { opwAk: 'Akkoorden', opwBl: 'Bladmuziek', muziek: 'Muziek', overig: 'OTH', afspraken: 'Afspraken' };
 const OLD_BANK = { pdf: 'muziek', eigen: 'overig', opwekking: 'opwBl' }; // oude namen van de knoppen
-// In welke map staat een lied? Een gekozen map gaat voor. Anders: Opwekking-nummer → Opwekking, met bestand → Muziek, de rest → Overig.
+// In welke map staat een lied? Een gekozen map gaat voor. Anders: Opwekking-nummer → Opwekking, met bestand → Muziek, de rest → OTH (sleutel 'overig', "Op toon hoogte").
 function mapOf(s) {
   if (MAPS.includes(s.map)) return s.map;
   if (isOpw(s)) return opwSoort(s) === 'akkoorden' ? 'opwAk' : 'opwBl';
@@ -652,7 +652,7 @@ function setMap(s, m) {
   else { s.source = 'eigen'; delete s.opwSoort; }
   return s;
 }
-// Bij importeren: de gekozen map, of 'auto': met nummer → Opwekking (tekst: Akkoorden), zonder → Muziek (tekst: Overig)
+// Bij importeren: de gekozen map, of 'auto': met nummer → Opwekking (tekst: Akkoorden), zonder → Muziek (tekst: OTH)
 const importMap = (map, number, isText) => map !== 'auto' && MAPS.includes(map) ? map : number ? (isText ? 'opwAk' : 'opwBl') : (isText ? 'overig' : 'muziek');
 // Mappen die je bij Meer hebt uitgezet, zie je niet op het beginscherm en ook niet bij Alle
 const shownMap = m => !(S.settings.hideMaps || []).includes(m);
@@ -1739,7 +1739,7 @@ async function importDialog(list) {
     <p style="margin-top:0">${lines.join('<br>')}</p>
     ${skip ? `<p class="muted" style="margin-top:0;font-size:13px">${skip} ${skip === 1 ? 'bestand is' : 'bestanden zijn'} geen bladmuziek en ${skip === 1 ? 'wordt' : 'worden'} overgeslagen.</p>` : ''}
     ${onsong.length ? `<p class="muted" style="font-size:13px">Uit OnSong komen je liederen (PDF's en akkoorden) en je sets als playlists.</p>` : ''}
-    ${mapChoiceHtml('oMap', def, mixed, 'Automatisch: met een Opwekking-nummer naar Opwekking Bladmuziek (tekst naar Opwekking Akkoorden). Zonder nummer naar Muziek (tekst naar Overig).')}
+    ${mapChoiceHtml('oMap', def, mixed, 'Automatisch: met een Opwekking-nummer naar Opwekking Bladmuziek (tekst naar Opwekking Akkoorden). Zonder nummer naar Muziek (tekst naar OTH).')}
     ${onePdf ? `<label class="pick"><input type="checkbox" id="oSplit"><span>Hier staan <b>meerdere liederen</b> in: daarna opknippen in losse liederen</span></label>` : ''}
     ${plainNum ? `<label class="pick"><input type="checkbox" id="oOpw" checked><span>Een los nummer aan het begin van de bestandsnaam is een <b>Opwekking-nummer</b></span></label>` : ''}
     ${kinds.pdf || onsong.length ? `<label class="pick"><input type="checkbox" id="oTxt" ${(kinds.pdf || 0) <= 20 && !onsong.length ? 'checked' : ''}><span>Akkoorden ook als tekst uit de PDF's halen, zodat je kunt transponeren${kinds.pdf > 20 || onsong.length ? ' (duurt bij veel bestanden een stuk langer)' : ''}</span></label>` : ''}
@@ -1956,7 +1956,7 @@ function pasteDialog(prefill = '') {
   const m = modal(`<h2>Tekst plakken</h2>
     <p class="muted" style="margin-top:0">Plak hier een lied met akkoorden, bijv. gekopieerd uit de Opwekking-app, een website of een document. Begint de eerste regel met een nummer (bijv. <b>“123 Titel”</b>), dan wordt dat het Opwekking-nummer.</p>
     <textarea id="pasteTxt" class="code" style="min-height:34vh" placeholder="123 Titel van het lied&#10;&#10;Couplet 1&#10;G        D&#10;Tekst van de eerste regel…">${esc(prefill)}</textarea>
-    ${mapChoiceHtml('pMap', currentFolder() || 'auto', true, 'Automatisch: met een Opwekking-nummer naar Opwekking Akkoorden, anders naar Overig.')}
+    ${mapChoiceHtml('pMap', currentFolder() || 'auto', true, 'Automatisch: met een Opwekking-nummer naar Opwekking Akkoorden, anders naar OTH.')}
     <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="pasteOk">Opslaan</button></div>`);
   bindMapChoice(m, 'pMap');
   $('#pasteOk', m).onclick = async () => {
@@ -2724,7 +2724,7 @@ Opmerking: {c: 2x spelen}</div>
   }), $('#e_map').value);
   const pagesIn = () => { const pe = $('#e_pages'); return pe ? parsePages(pe.value) : song.pages; };
   const pagesBad = () => { const pe = $('#e_pages'); return pe && pe.value.trim() && !parsePages(pe.value); };
-  // Een Opwekking-nummer ingetikt bij een lied in Overig: dan hoort het waarschijnlijk bij Opwekking
+  // Een Opwekking-nummer ingetikt bij een lied in OTH: dan hoort het waarschijnlijk bij Opwekking
   $('#e_number').oninput = e => { if (e.target.value.trim() && $('#e_map').value === 'overig') $('#e_map').value = song.pdfId ? 'opwBl' : 'opwAk'; };
   $('#helpBtn').onclick = () => { $('#helpBox').hidden = !$('#helpBox').hidden; };
   $('#prevBtn').onclick = () => { const b = $('#prevBox'); b.hidden = !b.hidden; $('#prevSheet').innerHTML = renderSong($('#e_content').value); };
@@ -2953,7 +2953,7 @@ const MANUAL = [
     <li><b>Hele map kiezen:</b> voor een map op je tablet of een USB-stick. Submappen worden labels.</li>
     <li><b>Tekst plakken:</b> kopieer een lied met akkoorden (bijv. uit de Opwekking-app) en plak het.</li>
     <li><b>Uit WhatsApp of e-mail:</b> houd het bestand ingedrukt → <b>Delen</b> → <b>Liedboek</b>.</li>
-    <li>Daarna kies je de map: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, Overig of Muzikale afspraken.</li>
+    <li>Daarna kies je de map: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, OTH (Op toon hoogte) of Muzikale afspraken.</li>
     <li>Het Opwekking-nummer haalt de app uit de bestandsnaam. Bij een PDF met akkoorden haalt hij de tekst er ook uit, zodat je kunt transponeren.</li>
     <li><b>Eén PDF met meerdere liederen?</b> Vink bij toevoegen <i>Hier staan meerdere liederen in</i> aan. Of open het lied → ✏️ Bewerken → <b>Opknippen in losse liederen</b>.</li>
     <li>Van OnSong overstappen? Kies je OnSong-<b>.backup</b>-bestand bij Bestanden kiezen.</li></ul>`],
@@ -3978,7 +3978,7 @@ VIEWS.more = async () => {
       <button class="btn block" id="iFiles">📂 Bestanden kiezen (PDF, Word, foto, ChordPro, zip)</button>
       <button class="btn sec block" id="iFolder">🗂 Hele map kiezen (alle muziek uit een map)</button>
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button>
-      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Uit Google Drive:</b> tik op <b>Bestanden kiezen</b> en dan op <b>☰</b> (links bovenin) → <b>Google Drive</b>. <b>Een hele map uit Drive?</b> Open die map, tik op <b>⋮ → Alles selecteren</b> en daarna op <b>Selecteren</b>. Daarna kies je in welke map ze komen: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, Overig of Muzikale afspraken.</p>
+      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Uit Google Drive:</b> tik op <b>Bestanden kiezen</b> en dan op <b>☰</b> (links bovenin) → <b>Google Drive</b>. <b>Een hele map uit Drive?</b> Open die map, tik op <b>⋮ → Alles selecteren</b> en daarna op <b>Selecteren</b>. Daarna kies je in welke map ze komen: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, OTH (Op toon hoogte) of Muzikale afspraken.</p>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Hele map kiezen</b> is voor een map op je tablet of een USB-stick (een map in Google Drive kan Android niet als geheel kiezen). Submappen worden labels, bijv. <i>kerst</i>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van OnSong overstappen?</b> Maak in OnSong een backup (bijv. naar Google Drive) en kies dat <b>.backup</b>-bestand hier. Je liederen en sets komen er dan in. Bestanden die er al in staan worden overgeslagen.</p></div>
     <div class="card"><h3>🎸 Gereedschap</h3>
