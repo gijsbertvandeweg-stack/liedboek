@@ -1989,18 +1989,215 @@ function pasteDialog(prefill = '') {
   };
 }
 async function pickAndImport() { const files = await pickFiles(''); if (files.length) importDialog(files); }
+/* ---------- Van een internetadres (bijv. Strato of een eigen server) ----------
+   Staat de server het toe, dan haalt Liedboek een bestand rechtstreeks op. Anders gaat het adres open in een tabblad
+   en downloadt de gebruiker het daar zelf. Er zit geen andere server tussen, en Liedboek vraagt of bewaart nooit een wachtwoord. */
+const NET_KEY = 'liedboek-adressen';
+const NET_EXT = /\.(pdf|docx|zip|backup|json|txt|text|cho|chordpro|chopro|crd|pro|onsong|png|jpe?g|webp|gif)$/i;
+const NET_TEXT = /\.(txt|text|cho|chordpro|chopro|crd|pro|onsong)$/i;
+const NET_LOGIN_ERR = 'In dit adres staat een gebruikersnaam of wachtwoord (het stuk vóór de @). Haal dat weg: inloggen doe je straks op de site zelf.';
+// Ingetypt adres controleren. Alleen https:// en http:// mogen; zonder begin wordt het https://
+function netUrl(raw) {
+  const t = String(raw ?? '').trim();
+  if (!t) return { error: 'Vul eerst een adres in, bijv. my.hidrive.com' };
+  const typed = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t); // 'server.nl:8080' heeft een poort, geen begin zoals https:
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(t) && /^[^/?#]*@/.test(t)) return { error: NET_LOGIN_ERR };
+  let u; try { u = new URL(typed ? t : 'https://' + t); } catch { return { error: 'Dit is geen geldig internetadres. Kijk of er een typfout in staat.' }; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return { error: 'Dit soort adres kan niet. Gebruik een adres dat begint met https://' };
+  if (u.username || u.password) return { error: NET_LOGIN_ERR };
+  if (!typed && !u.hostname.includes('.') && u.hostname !== 'localhost') return { error: 'Dit lijkt geen internetadres. Het ziet er zo uit: my.hidrive.com' };
+  return { u };
+}
+const netHasLogin = u => /[?&#;](?:pass(?:word|wd|phrase)?|pwd?|wachtwoord|user(?:name|id)?|gebruiker(?:snaam)?|login)=[^&;]/i.test(u.search + u.hash);
+const netHost = u => u.hostname.replace(/^www\./, '');
+function netSaved() {
+  try { return JSON.parse(localStorage.getItem(NET_KEY) || '[]').map(a => ({ u: netUrl(a?.url).u, name: str(a?.name) })).filter(a => a.u).map(a => ({ url: a.u.href, name: a.name || netHost(a.u) })); }
+  catch { return []; }
+}
+function netStore(list) { try { localStorage.setItem(NET_KEY, JSON.stringify(list)); return true; } catch (e) { console.warn(e); toast('Het adres kon niet bewaard worden', 3500); return false; } }
+function netRemember(u, name) {
+  if (netHasLogin(u)) return;
+  const list = netSaved(), have = list.find(a => a.url === u.href);
+  if (have) { if (!name || have.name === name) return; have.name = name; } else list.push({ url: u.href, name: name || netHost(u) });
+  netStore(list);
+}
+function netDialog(url = '', name = '') {
+  const list = netSaved(), hasHd = list.some(a => new URL(a.url).hostname === 'my.hidrive.com');
+  const m = modal(`<h2>Van een internetadres</h2>
+    <p class="muted" style="margin-top:0">Haal muziek op van bijvoorbeeld Strato of je eigen server.</p>
+    ${list.length ? `<label class="f">Bewaarde adressen</label><div class="alist" id="netList">${list.map((a, i) => `<div style="display:flex;gap:4px;align-items:center">
+      <button class="row" data-net="${i}" style="flex:1;min-width:0"><span class="main"><span class="t" style="display:block">${esc(a.name)}</span><span class="s" style="display:block">${esc(a.url.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, ''))}</span></span></button>
+      <button class="icon plain" data-netdel="${i}" title="Verwijderen" aria-label="${esc(a.name)} verwijderen">${ico('trash', 20)}</button></div>`).join('')}</div>` : ''}
+    <label class="f" for="netAdr">${list.length ? 'Ander adres' : 'Adres'}</label>
+    <input type="text" id="netAdr" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="bijv. my.hidrive.com" value="${esc(url)}">
+    ${hasHd ? '' : '<div style="margin-top:8px"><button class="chip" id="netHd">Strato HiDrive invullen</button></div>'}
+    <label class="f" for="netName">Eigen naam (mag leeg blijven)</label>
+    <input type="text" id="netName" autocomplete="off" maxlength="60" placeholder="bijv. Strato" value="${esc(name)}">
+    <label class="pick"><input type="checkbox" id="netKeep" checked><span>Onthoud dit adres op dit apparaat</span></label>
+    <p id="netErr" role="alert" style="color:var(--danger);margin:8px 0" hidden></p>
+    <p class="muted" style="font-size:13px">Is het een link naar een bestand (PDF, Word, foto, ChordPro of zip) en staat de server het toe? Dan haalt Liedboek het meteen op. Anders gaat het adres open in een tabblad. Vul hier nooit een wachtwoord in: inloggen doe je op de site zelf.</p>
+    <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="netGo">Openen</button></div>`);
+  const say = t => { const p = $('#netErr', m); p.textContent = t; p.hidden = !t; if (t) p.scrollIntoView({ block: 'nearest' }); };
+  const start = (u, nm, keep) => {
+    if (navigator.onLine === false) return say('Je hebt nu geen internet. Zet wifi of mobiel internet aan en probeer het opnieuw. De liederen die al in Liedboek staan, werken gewoon.');
+    netGo(u, nm, keep);
+  };
+  const submit = () => {
+    say(''); const { u, error } = netUrl($('#netAdr', m).value); if (error) return say(error);
+    start(u, $('#netName', m).value.trim(), $('#netKeep', m).checked);
+  };
+  $('#netGo', m).onclick = submit;
+  $$('#netAdr,#netName', m).forEach(i => i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  const hd = $('#netHd', m); if (hd) hd.onclick = () => { $('#netAdr', m).value = 'https://my.hidrive.com/'; $('#netName', m).value ||= 'Strato'; say(''); };
+  $$('[data-net]', m).forEach(b => b.onclick = () => { const a = list[+b.dataset.net]; start(new URL(a.url), a.name, false); });
+  $$('[data-netdel]', m).forEach(b => b.onclick = async () => {
+    const a = list[+b.dataset.netdel];
+    if (!await confirmBox('Adres verwijderen?', `“${a.name}” gaat uit de lijst. Je liederen blijven gewoon staan.`, 'Verwijderen', 'Annuleren', true)) return;
+    if (netStore(netSaved().filter(x => x.url !== a.url))) netDialog($('#netAdr', m).value, $('#netName', m).value);
+  });
+}
+// Een tabblad openen mag alleen vlak na een tik; anders tikt de gebruiker zelf op de knop in het venster
+function netOpen(u) {
+  if (navigator.userActivation && !navigator.userActivation.isActive) return false;
+  window.open(u.href, '_blank', 'noopener,noreferrer'); return true;
+}
+async function netGo(u, name, keep) {
+  const label = name || netHost(u), save = () => { if (keep) netRemember(u, name); };
+  const toTab = why => { save(); netSteps(u, label, why, netOpen(u), keep && netHasLogin(u)); };
+  if (u.protocol === 'http:') return toTab('http'); // niet beveiligd: alleen openen, nooit zelf ophalen
+  const ac = new AbortController();
+  const m = modal(`<h2>Adres openen…</h2><p class="muted" style="margin-top:0;word-break:break-word" id="netProg">${esc(label)}</p><div class="progbar"><i class="busy"></i></div><div class="actions"><button class="btn sec" id="netStop">Annuleren</button></div>`);
+  m.dataset.lock = '1';
+  $('#netStop', m).onclick = () => { ac.abort(); closeModal(); };
+  const gone = () => m.id !== 'modalBg' || !m.isConnected; // geannuleerd, of er is al een ander scherm open
+  const r = await netFetch(u, ac, gone, t => { const p = $('#netProg', m); if (p) p.textContent = t; });
+  if (gone()) return;
+  if (r.file) { save(); if (keep && netHasLogin(u)) toast('Dit adres is niet bewaard: er staat een gebruikersnaam of wachtwoord in', 4500); return importDialog([r.file]); }
+  if (['blocked', 'page', 'login', 'slow'].includes(r.why)) return toTab(r.why);
+  netFailed(u, name, label, r.why, save);
+}
+// Geeft { file } of { why }: waarom rechtstreeks ophalen niet kon
+async function netFetch(u, ac, gone, prog) {
+  const opts = { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: ac.signal };
+  let timer; const limit = ms => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), ms); };
+  // Geen link naar een bestand? Dan kort wachten, want kort na de tik mag het tabblad nog vanzelf open
+  limit(NET_EXT.test(u.pathname) ? 30000 : 4000);
+  try {
+    let res;
+    try { res = await fetch(u.href, opts); }
+    catch {
+      if (ac.signal.aborted) return { why: 'slow' };
+      // Mag het niet van de server, of is er geen antwoord? Zo'n 'no-cors'-verzoek laat alleen zien óf er een server is.
+      try { await fetch(u.href, { ...opts, mode: 'no-cors' }); return { why: 'blocked' }; }
+      catch { return { why: ac.signal.aborted ? 'slow' : 'none' }; }
+    }
+    if ([401, 403, 407].includes(res.status)) return { why: 'login' };
+    if (res.status === 404 || res.status === 410) return { why: 'missing' };
+    if (!res.ok) return { why: 'server' };
+    if (/\bx?html\b/i.test(res.headers.get('content-type') || '')) return { why: 'page' };
+    const parts = []; let got = 0;
+    try {
+      const total = +res.headers.get('content-length') || 0, rd = res.body.getReader(), mb = n => (n / 1048576).toFixed(1).replace('.', ',');
+      for (;;) {
+        limit(60000); const { done, value } = await rd.read();
+        if (done) break; if (gone()) return {};
+        parts.push(value); got += value.length;
+        prog(`Bestand ophalen… ${mb(got)}${total >= got ? ' van ' + mb(total) : ''} MB`);
+      }
+    } catch (e) { console.warn(e); return { why: 'broken' }; }
+    clearTimeout(timer);
+    return await netFile(new Blob(parts), netName(res, u), netHost(u));
+  } finally { clearTimeout(timer); ac.abort(); }
+}
+// Bestandsnaam: van de server als die hem geeft, anders uit het adres
+function netName(res, u) {
+  const dec = s => { try { return decodeURIComponent(s); } catch { return s; } };
+  const clean = s => String(s || '').split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g, '').replace(/^[.\s]+/, '').trim().slice(-120);
+  const cd = res.headers.get('content-disposition') || '', star = cd.match(/filename\*\s*=\s*[\w-]*'[^']*'([^;]+)/i), plain = cd.match(/filename\s*=\s*(?:"([^"]*)"|([^;]+))/i);
+  const given = clean(star ? dec(star[1]) : plain ? plain[1] ?? plain[2] : '');
+  const last = x => clean(dec(new URL(x).pathname));
+  const all = [given, last(u.href), last(res.url || u.href), ...[...u.searchParams.values()].map(clean)];
+  return all.find(n => NET_EXT.test(n)) || given || all.slice(1, 3).find(n => /[\s_-]/.test(n)) || '';
+}
+// Kijkt in het bestand zelf wat het is. Een inlogpagina of foutmelding die zich voordoet als bestand komt er zo niet in.
+async function netFile(blob, name, host) {
+  const bin = Array.from(new Uint8Array(await blob.slice(0, 1024).arrayBuffer()), c => String.fromCharCode(c)).join('');
+  const start = bin.replace(/^\xef\xbb\xbf/, '').trimStart();
+  if (!start) return { why: 'type' };
+  if (/^<[!?a-z]/i.test(start)) return { why: 'page' };
+  const make = (type, ext) => {
+    let n = NET_EXT.test(name) && fileKind({ name }) === fileKind({ name: 'x' + ext }) ? name : (name.replace(NET_EXT, '') || 'Lied van ' + host) + ext;
+    if (isJunkName(n)) n = 'Lied van ' + host + ext;
+    return { file: new File([blob], n, { type }) };
+  };
+  if (bin.startsWith('\xff\xd8\xff')) return make('image/jpeg', '.jpg');
+  if (bin.startsWith('\x89PNG')) return make('image/png', '.png');
+  if (bin.startsWith('GIF8')) return make('image/gif', '.gif');
+  if (bin.startsWith('RIFF') && bin.slice(8, 12) === 'WEBP') return make('image/webp', '.webp');
+  if (bin.startsWith('PK\x03\x04')) {
+    let inside; try { inside = (await zipOpen(blob)).list.map(e => e.name); } catch (e) { console.warn(e); return { why: 'broken' }; }
+    if (inside.some(n => /^word\/document\d*\.xml$/i.test(n))) return make(WORD_TYPE, '.docx');
+    if (inside.includes('[Content_Types].xml') || inside.includes('mimetype')) return { why: 'type' }; // Excel, PowerPoint, e-boek…
+    return make('application/zip', '.zip');
+  }
+  if (bin.includes('%PDF-')) return make('application/pdf', '.pdf'); // na zip: een zip kan met een PDF beginnen
+  if (/^(?:\{\s*["}]|\[\s*["{\]])/.test(start)) return /"app"\s*:\s*"liedboek"/.test(bin) ? make('application/json', '.json') : { why: 'type' };
+  if (blob.size > 2e6) return { why: 'type' };
+  const txt = await blob.text();
+  if (/[\x00-\x08\x0e-\x1a]/.test(txt)) return { why: 'type' };
+  return NET_TEXT.test(name) || looksLikeChords(txt) || /\{\s*(?:title|t)\s*:/i.test(txt) ? make('text/plain', '.txt') : { why: 'type' };
+}
+const NET_WHY = {
+  blocked: 'Deze site laat niet toe dat Liedboek er rechtstreeks bestanden ophaalt. Zo krijg je de muziek er wel in:',
+  page: 'Dit is een gewone pagina of een inlogpagina, geen muziekbestand. Zo krijg je de muziek erin:',
+  login: 'Hier moet je eerst inloggen. Dat doe je op de site zelf:',
+  slow: 'De site geeft niet snel genoeg antwoord om er rechtstreeks iets op te halen. Zo krijg je de muziek er wel in:',
+  http: 'Dit adres begint met <b>http://</b> en is dus niet beveiligd. Liedboek haalt er zelf niets op. Probeer liever eerst hetzelfde adres met <b>https://</b>. Zo krijg je de muziek erin:',
+  self: 'Zo krijg je de muziek erin:',
+  type: 'Op dit adres staat een bestand dat Liedboek niet kan gebruiken. Het moet een PDF, Word-bestand (.docx), foto, ChordPro-bestand of zip zijn.',
+  missing: 'Op dit adres staat niets (meer). Kijk of het adres klopt.',
+  server: 'De site heeft een storing. Probeer het later nog eens.',
+  none: 'Liedboek krijgt geen antwoord van dit adres. Heb je internet, en klopt het adres?',
+  broken: 'Het ophalen is halverwege gestopt of het bestand is beschadigd. Probeer het nog eens.',
+};
+const netLink = (u, cls, t) => `<a class="btn ${cls}" id="netTab" href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+// Het adres staat open in een tabblad: uitleggen wat je daar doet, en daarna de bestanden kiezen
+function netSteps(u, label, why, opened, notSaved) {
+  const m = modal(`<h2>${esc(label)}</h2>
+    <p style="margin-top:0">${NET_WHY[why]}</p>
+    <ol style="margin:0 0 12px;padding-left:22px;line-height:1.5">
+      <li>${opened ? 'Het adres gaat open in een nieuw tabblad. Zie je het niet? Tik op <b>Openen in een tabblad</b>.' : 'Tik op <b>Openen in een tabblad</b>.'}</li>
+      <li>Log daar in als dat nodig is. Liedboek ziet of bewaart je wachtwoord niet.</li>
+      <li>Download daar de bestanden die je wilt hebben. Een zip mag ook.</li>
+      <li>Kom terug naar Liedboek en tik op <b>Gedownloade bestanden kiezen</b>. Ze staan meestal in de map <b>Download</b>.</li></ol>
+    ${netLink(u, 'sec block', '🌐 Openen in een tabblad ↗')}
+    <button class="btn block" id="netPick">📂 Gedownloade bestanden kiezen</button>
+    ${notSaved ? '<p class="muted" style="font-size:13px">Dit adres is niet bewaard: er staat een gebruikersnaam of wachtwoord in.</p>' : ''}
+    ${/(^|\.)hidrive\.(com|strato\.com)$/.test(u.hostname) ? '<p class="muted" style="font-size:13px">Tip: heb je de HiDrive-app? Dan kun je een bestand daar ook <b>Delen → Liedboek</b> (als Liedboek als app geïnstalleerd is).</p>' : ''}
+    <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
+  $('#netPick', m).onclick = async () => { const files = await pickFiles(''); if (files.length) importDialog(files); }; // niets gekozen: de uitleg blijft staan
+}
+function netFailed(u, name, label, why, save) {
+  const m = modal(`<h2>${esc(label)}</h2><p style="margin-top:0">${NET_WHY[why]}</p>
+    <p class="muted" style="font-size:13px;word-break:break-word">${esc(u.href)}</p>
+    ${netLink(u, 'sec block', '🌐 Toch openen in een tabblad ↗')}
+    <div class="actions"><button class="btn sec" data-close>Sluiten</button><button class="btn" id="netBack">Terug</button></div>`);
+  $('#netTab', m).onclick = () => { save(); setTimeout(() => { if (m.isConnected && m.id === 'modalBg') netSteps(u, label, 'self', true); }, 0); };
+  $('#netBack', m).onclick = () => netDialog(u.href, name);
+}
 function addMenu() {
   const here = currentFolder(), afs = here === 'afspraken';
   const m = modal(`<h2>${here ? 'Toevoegen aan ' + BANKS[here] : 'Lied toevoegen'}</h2>
     <button class="btn sec block" data-a="files">📂 Bestanden kiezen<br><small style="font-weight:400">PDF, Word, foto, ChordPro, zip of OnSong-backup – van je tablet, Google Drive of een USB-stick</small></button>
     <button class="btn sec block" data-a="folder">🗂 Hele map kiezen<br><small style="font-weight:400">Alle muziek uit een map op je tablet of USB-stick, ook uit submappen. Map in Google Drive? Kies dan Bestanden kiezen en in de map ⋮ → Alles selecteren.</small></button>
+    <button class="btn sec block" data-a="net">🌐 Van een internetadres<br><small style="font-weight:400">Bijv. Strato of je eigen server</small></button>
     <button class="btn sec block" data-a="paste">📋 Tekst met akkoorden plakken</button>
     <button class="btn sec block" data-a="new">✏️ ${afs ? 'Nieuwe afspraak typen' : 'Nieuw lied typen'}</button>
     <p class="muted" style="font-size:13px">Tip: in de Google Drive-app kun je bij een bestand ook kiezen voor <b>⋮ → Een kopie sturen → Liedboek</b> (als de app geïnstalleerd is).</p>
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
   $$('[data-a]', m).forEach(b => b.onclick = () => {
     const a = b.dataset.a; closeModal();
-    if (a === 'new') go('#/edit/new' + (here ? '/' + here : '')); else if (a === 'paste') pasteDialog(); else if (a === 'folder') pickFolder(); else pickAndImport();
+    if (a === 'new') go('#/edit/new' + (here ? '/' + here : '')); else if (a === 'paste') pasteDialog(); else if (a === 'folder') pickFolder(); else if (a === 'net') netDialog(); else pickAndImport();
   });
 }
 
@@ -3004,6 +3201,7 @@ const MANUAL = [
     <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip. Uit Google Drive: tik op <b>☰ → Google Drive</b>.</li>
     <li><b>Een hele map uit Drive:</b> open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.</li>
     <li><b>Hele map kiezen:</b> voor een map op je tablet of een USB-stick. Submappen worden labels.</li>
+    <li><b>Van een internetadres:</b> bijv. Strato of je eigen server. Vul het adres in en log in op de site zelf. Download daar de bestanden en tik in Liedboek op <b>Gedownloade bestanden kiezen</b>. Een link naar een bestand haalt Liedboek meteen op, als de server dat toestaat. Bewaarde adressen verwijder je met de prullenbak.</li>
     <li><b>Tekst plakken:</b> kopieer een lied met akkoorden (bijv. uit de Opwekking-app) en plak het.</li>
     <li><b>Uit WhatsApp of e-mail:</b> houd het bestand ingedrukt → <b>Delen</b> → <b>Liedboek</b>.</li>
     <li>Daarna kies je de map: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, OTH (Op toon hoogte) of Muzikale afspraken.</li>
@@ -4045,9 +4243,11 @@ VIEWS.more = async () => {
     <div class="card"><h3>➕ Liederen toevoegen</h3>
       <button class="btn block" id="iFiles">📂 Bestanden kiezen (PDF, Word, foto, ChordPro, zip)</button>
       <button class="btn sec block" id="iFolder">🗂 Hele map kiezen (alle muziek uit een map)</button>
+      <button class="btn sec block" id="iNet">🌐 Van een internetadres (Strato, eigen server)</button>
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Uit Google Drive:</b> tik op <b>Bestanden kiezen</b> en dan op <b>☰</b> (links bovenin) → <b>Google Drive</b>. <b>Een hele map uit Drive?</b> Open die map, tik op <b>⋮ → Alles selecteren</b> en daarna op <b>Selecteren</b>. Daarna kies je in welke map ze komen: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, OTH (Op toon hoogte) of Muzikale afspraken.</p>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Hele map kiezen</b> is voor een map op je tablet of een USB-stick (een map in Google Drive kan Android niet als geheel kiezen). Submappen worden labels, bijv. <i>kerst</i>. Op een computer kun je bestanden ook gewoon in dit venster slepen.</p>
+      <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van een internetadres:</b> vul het adres in, bijv. van Strato. Het gaat open in een tabblad. Log daar in, download de bestanden en kies ze daarna in Liedboek. Een link naar een bestand haalt Liedboek meteen op, als de server dat toestaat. Liedboek onthoudt het adres, maar nooit een wachtwoord.</p>
       <p class="muted" style="font-size:13px;margin-bottom:0"><b>Van OnSong overstappen?</b> Maak in OnSong een backup (bijv. naar Google Drive) en kies dat <b>.backup</b>-bestand hier. Je liederen en sets komen er dan in. Bestanden die er al in staan worden overgeslagen.</p></div>
     <div class="card"><h3>🎸 Gereedschap</h3>
       <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords"><span class="chordico">${chordIco(18)}</span> Akkoordenboek</a><button class="btn sec" id="metro">${METRO_ICON} Metronoom</button></div></div>
@@ -4100,7 +4300,7 @@ VIEWS.more = async () => {
     <p class="muted" id="disclaimer" style="font-size:13px;line-height:1.45;text-align:center;margin:24px 12px 32px">Gebruik van deze app is op eigen risico. De maker is niet aansprakelijk voor schade of voor gebruik van bladmuziek zonder de juiste rechten. Je bent zelf verantwoordelijk voor legaal gebruik van bladmuziek.</p>
   </div>`;
   if ($('#getHint')) { $('#hintGo').onclick = pickBackup; $('#hintNo').onclick = () => { localStorage.setItem('liedboek-ophalen', 'meer-nee'); $('#getHint').remove(); }; }
-  $('#iFiles').onclick = pickAndImport; $('#iFolder').onclick = pickFolder; $('#iPaste').onclick = () => pasteDialog();
+  $('#iFiles').onclick = pickAndImport; $('#iFolder').onclick = pickFolder; $('#iNet').onclick = () => netDialog(); $('#iPaste').onclick = () => pasteDialog();
   $('#metro').onclick = () => Metro.open(null);
   const ib = $('#install'); if (ib) ib.onclick = async () => { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome === 'accepted') toast('Geïnstalleerd ✔'); VIEWS.more(); };
   $('#sTheme').value = st.theme; $('#sAcc').value = st.accidentals; $('#sFinger').value = st.finger;
