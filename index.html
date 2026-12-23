@@ -306,6 +306,17 @@ body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(
 .playfoot button{flex:1;min-width:0;min-height:46px;border:0;background:var(--bg);color:var(--ink);border-radius:12px;padding:10px;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:transform .15s}
 .playfoot button:active{transform:scale(.98);background:var(--press);transition:none}
 .playfoot .pos{flex:none;color:var(--muted);font:800 16px/1 var(--head);font-variant-numeric:tabular-nums}
+/* Volledig scherm: alleen de muziek, met in een playlist onderin vorige en volgende.
+   De tekst houdt dezelfde breedte (zie HET LIEDBLAD); een PDF of foto wordt zo breed als het scherm (zie fitMusic). */
+.mx{display:none}
+html.music,html.music body{background:var(--card)}
+html.music :is(.top,.vbar,.metro,.postin,.playfoot .pos,#body .postwrap){display:none}
+html.music :is(.sheet,.notepage){box-shadow:none}
+html.music #body{padding-top:env(safe-area-inset-top)}
+html.music .pdfwrap{max-width:var(--vel);padding:0 0 40vh}
+html.music .pdfpage{margin-bottom:var(--naad);border-radius:0;box-shadow:none}
+html.music .playfoot .mx{display:block;flex:none;width:56px}
+html.music .mx.los{display:grid;place-items:center;position:fixed;right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));width:48px;height:48px;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);opacity:.7;z-index:6}
 .nthumb{width:44px;height:44px;border-radius:10px;flex:none;background:var(--brand-soft) center/cover no-repeat;color:var(--brand);font:800 13px/1 var(--head);display:flex;align-items:center;justify-content:center}
 .row.nfile{gap:6px}
 .notefile-text{white-space:pre-wrap;font-family:var(--blad);font-size:var(--font);line-height:1.45}
@@ -526,6 +537,7 @@ const ICONS = {
   write: '<g transform="rotate(45 12 12)"><path d="M10.2 3.4a1.8 1.8 0 0 1 3.6 0v12.3L12 21.8l-1.8-6.1z"/><path d="M10.2 15.7h3.6"/><path d="M12 6.2v2.6"/></g>', // styluspen
   down: '<path d="M12 3.5v12.5"/><path d="M7 11.5l5 5 5-5"/><path d="M6 20.5h12"/>',
   pause: '<rect x="6.5" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
+  shrink: '<path d="M9 4v4a1 1 0 0 1-1 1H4M15 4v4a1 1 0 0 0 1 1h4M9 20v-4a1 1 0 0 0-1-1H4M15 20v-4a1 1 0 0 1 1-1h4"/>',
   expand: '<path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/>',
   keys: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 14v6M15 14v6"/><rect x="7.4" y="4" width="3.2" height="10" rx=".6" fill="currentColor" stroke="none"/><rect x="13.4" y="4" width="3.2" height="10" rx=".6" fill="currentColor" stroke="none"/>',
   grips: '<path d="M5 4h14"/><path d="M5 4v16M9.7 4v16M14.3 4v16M19 4v16M5 9.5h14M5 15h14"/><circle cx="9.7" cy="12.2" r="1.9" fill="currentColor"/><circle cx="14.3" cy="6.8" r="1.9" fill="currentColor"/>',
@@ -1519,8 +1531,8 @@ function pdfSheets(el, pdf, from, views, cleanupList, paint) {
     const x = { c, v, no: from + i, px: 0, bad: false }; el.appendChild(c); empty(x); return x;
   });
   function empty(x) { x.c.width = 20; x.c.height = Math.max(1, Math.round(20 * x.v.height / x.v.width)); x.px = 0; }
-  const scaleOf = v => Math.min(Math.min(el.clientWidth || 800, 1000) / v.width * Math.min(window.devicePixelRatio || 1, 3), Math.sqrt(MAX_CANVAS / (v.width * v.height)));
-  const sharp = x => x.px && x.ver === ver && x.c.width >= x.v.width * scaleOf(x.v) * 0.8; // na draaien of inzoomen kan een blad te grof zijn
+  const scaleOf = v => Math.min(Math.min(el.clientWidth || 800, 2000) / v.width * Math.min(window.devicePixelRatio || 1, 3), Math.sqrt(MAX_CANVAS / (v.width * v.height)));
+  const sharp = x => x.px && x.ver === ver && x.c.width >= x.v.width * scaleOf(x.v) * 0.95; // na draaien of inzoomen kan een blad te grof zijn
   const away = x => { const b = x.c.getBoundingClientRect(); return b.bottom < 0 ? window.innerHeight - b.bottom : b.top; }; // verder in het lied gaat voor terug
   const total = () => list.reduce((a, x) => a + x.px, 0);
   const pick = () => {
@@ -2987,6 +2999,7 @@ function route() {
   const [view, ...args] = hash.split('/');
   const fn = VIEWS[view] || VIEWS.songs;
   document.body.classList.toggle('full', ['song', 'play', 'edit', 'split'].includes(view));
+  if (view !== 'song' && view !== 'play') setMusic(false);
   const tab = { playlist: 'playlists', note: 'notes', notefile: 'notes', handleiding: 'notes', chords: 'more', inbox: 'songs', split: 'songs', dubbel: 'more' }[view] || view;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
   window.scrollTo(0, 0);
@@ -2996,7 +3009,7 @@ function route() {
 }
 // Dit scherm lukte niet: zeg dat rustig en bied een weg terug. De gegevens zelf zijn niet aangeraakt.
 function viewError(e, view) {
-  console.error(e);
+  console.error(e); setMusic(false);
   app.innerHTML = `<header class="top"><a class="icon plain" href="#/songs" aria-label="Terug">${ico('back')}</a><h1>Er ging iets mis</h1></header>
     <div class="wrap"><div class="card"><p style="margin-top:0">Dit scherm kon niet goed geopend worden. <b>Je liederen, playlists en notities zijn veilig</b>, er is niets verwijderd.</p>
     <p class="muted" style="font-size:13px">Technisch: ${esc(e?.message || e)}</p>
@@ -3311,11 +3324,36 @@ function stayAwake() {
   evs.forEach(n => document.addEventListener(n, onVis));
   cleanup.push(() => { evs.forEach(n => document.removeEventListener(n, onVis)); letSleep(); });
 }
-const CAN_FULL = !!document.documentElement.requestFullscreen; // een iPhone kan dit niet: dan ook geen knop
-function toggleFullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen?.();
-  else document.documentElement.requestFullscreen().catch(() => toast('Volledig scherm wordt hier niet ondersteund'));
+// Volledig scherm: alleen de muziek, en in een playlist onderin vorige en volgende. Blijft aan als je doorbladert.
+// Kan een apparaat het scherm niet echt vullen (iPhone), dan verdwijnen in elk geval alle balken van de app.
+let music = false;
+const mxBtn = (cls = '') => `<button class="mx ${cls}" data-mx title="Volledig scherm uit" aria-label="Volledig scherm uit">${ico('shrink')}</button>`;
+// De opmaak veranderen, en toch op dezelfde plek in het lied blijven
+function keepPlace(change) {
+  const el = $('#pages') || $('#sheet') || $('.notepage'), top = () => Math.max(0, ...$$('.top,.vbar', app).map(e => e.getBoundingClientRect().bottom));
+  const r = el?.getBoundingClientRect(), y = r ? top() - r.top : 0;
+  change();
+  if (y <= 0) return window.scrollTo(0, 0);
+  for (let i = 0; i < 2; i++) { // twee keer: de balken staan pas na het scrollen op hun plek
+    const n = el.getBoundingClientRect(); window.scrollTo(0, window.scrollY + n.top + (el.id === 'pages' ? y * n.height / r.height : y) - top());
+  }
 }
+// Een PDF of foto zo breed als het scherm, maar op een liggend scherm zo dat er ongeveer een half blad in beeld blijft.
+// De ruimte tussen de bladen groeit mee: zo blijft wat je op het blad schreef precies op zijn plek.
+function fitMusic() {
+  const w = document.documentElement.clientWidth, v = Math.min(w, Math.max(1000, window.innerHeight * 1.4)), st = document.documentElement.style;
+  st.setProperty('--vel', v + 'px'); st.setProperty('--naad', 12 * v / (Math.min(w, 1000) - 20) + 'px');
+}
+function setMusic(on) {
+  if (on === music) return;
+  keepPlace(() => { music = on; document.documentElement.classList.toggle('music', on); if (on) fitMusic(); });
+  if (on) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => { if (!music) document.exitFullscreen(); }).catch(() => { });
+  else if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
+}
+app.addEventListener('click', e => { if (e.target.closest('[data-mx]')) setMusic(false); });
+window.addEventListener('resize', () => { if (music) keepPlace(fitMusic); });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setMusic(false); }); // terugknop van Android of Esc
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && music && !e.defaultPrevented && !document.fullscreenElement && !$('#modalBg')) setMusic(false); });
 // Tekst uit een PDF met akkoorden, voor de zangersweergave. Wordt niet opgeslagen, alleen onthouden zolang de app open is.
 const LYR = new Map();
 function lyricsFromPdf(song) {
@@ -3335,7 +3373,7 @@ function openViewer(ctx) {
     song = songById(item.songId);
   } else song = songById(ctx.songId);
   if (!song && pl) return showNoteItem(pl, ctx.index); // in een playlist moet je altijd door kunnen
-  if (!song) { app.innerHTML = `<header class="top"><a class="icon plain" href="#/songs" aria-label="Terug">${ico('back')}</a><h1>Niet gevonden</h1></header><div class="empty-state">Dit lied bestaat niet meer.</div>`; return; }
+  if (!song) { setMusic(false); app.innerHTML = `<header class="top"><a class="icon plain" href="#/songs" aria-label="Terug">${ico('back')}</a><h1>Niet gevonden</h1></header><div class="empty-state">Dit lied bestaat niet meer.</div>`; return; }
 
   const hasText = !!(song.content || '').trim();
   const isImg = (song.fileType || '').startsWith('image/');
@@ -3358,7 +3396,7 @@ function openViewer(ctx) {
     <h1>${song.number ? `<span style="color:var(--accent)">${esc(song.number)}</span> ` : ''}${esc(song.title)}<small>${esc(song.artist || (pl ? pl.name + ' · ' + niceDate(pl.date) : ''))}</small></h1>
     ${pl ? NUMS_BTN : ''}<button class="icon" id="noteBtn" title="Post-it bij dit lied (typen of schrijven)" aria-label="Post-it">${ico('note')}</button><a class="icon" href="#/edit/${song.id}" title="Bewerken" aria-label="Bewerken">${ico('pencil')}</a></header>
     <div class="vbar" id="vbar"></div><div id="body"></div>
-    ${pl ? `<div style="height:70px"></div><div class="playfoot"><button id="prev"></button><span class="pos">${ctx.index + 1} / ${pl.items.length}</span><button id="next"></button></div>` : ''}`;
+    ${pl ? `<div style="height:70px"></div><div class="playfoot"><button id="prev"></button><span class="pos">${ctx.index + 1} / ${pl.items.length}</span>${mxBtn()}<button id="next"></button></div>` : mxBtn('los')}`;
 
   let baseKey = songKey(song);
   // Alleen een PDF: staan er akkoorden als letters op het blad, dan kunnen die op het blad zelf in een andere toon
@@ -3403,7 +3441,7 @@ function openViewer(ctx) {
       ${(hasText || lyr) && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
       ${mapOf(song) === 'afspraken' ? `<div class="grp"><button id="mkPl" title="Maak een playlist van de liederen in deze liturgie">${ico('list', 20)} Playlist maken</button></div><div class="grp"><button id="afsDoc" title="De afspraken per lied koppelen aan een playlist">🎵 Afspraken koppelen</button></div>` : ''}
       ${mapOf(song) === 'afspraken' && !pl ? `<div class="grp"><button id="delDoc" class="del" title="Deze afspraak verwijderen">${ico('trash', 20)} Verwijderen</button></div>` : ''}
-      ${CAN_FULL ? `<div class="grp"><button id="fs" title="Volledig scherm" aria-label="Volledig scherm">${ico('expand')}</button></div>` : ''}
+      <div class="grp"><button id="fs" title="Volledig scherm: alleen de muziek" aria-label="Volledig scherm">${ico('expand')}</button></div>
       ${vs.steps && akk && !sheet ? `<div class="grp"><button id="keep" title="Deze toonsoort vast opslaan" style="font-size:14px">💾 ${pl ? 'Bewaard in playlist' : 'Opslaan in ' + esc(sound || 'deze toon')}</button></div>` : ''}
       ${shape && akk ? `<span class="muted" style="font-size:13px">grepen in ${esc(shape)}</span>` : ''}
       ${sheetBusy ? '<span class="muted" style="font-size:13px">Akkoorden zoeken…</span>' : ''}
@@ -3423,7 +3461,7 @@ function openViewer(ctx) {
     on('sDown', () => { S.settings.speed = Math.max(1, S.settings.speed - 1); saveSettings(); drawBar(); });
     on('sUp', () => { S.settings.speed = Math.min(10, S.settings.speed + 1); saveSettings(); drawBar(); });
     on('mT', () => { vs.mode = 'text'; drawAll(); }); on('mP', () => { vs.mode = 'pdf'; drawAll(); });
-    on('fs', toggleFullscreen);
+    on('fs', () => { if (vs.drawing) { vs.drawing = false; ink?.setDrawing(false); drawBar(); } setMusic(true); }); // zonder balk kun je de pen niet meer uitzetten
     on('delDoc', async () => { if (!await confirmDeleteSong(song)) return; await deleteSong(song); toast('Verwijderd'); go('#/songs'); });
     on('afsDoc', () => afsFromDoc(song));
     on('mkPl', async () => { const b = $('#mkPl'); b.disabled = true; b.textContent = 'Zoeken…'; try { await liturgyPlaylist(song); } finally { if (alive) drawBar(); } });
@@ -3459,7 +3497,7 @@ function openViewer(ctx) {
     // De post-it staat boven het blad, niet erin: zo verschuift wat je op het blad schreef niet als de post-it groter wordt
     const note = postitHtml(song), afs = item ? afsBlockHtml(item.afspraak) : '';
     if (vs.mode === 'pdf' && song.pdfId) {
-      body.innerHTML = `<div class="pdfwrap">${note || afs ? `<div style="padding:0 8px">${afs}${note}</div>` : ''}<div id="pdfc"><div id="pages"></div></div></div>`;
+      body.innerHTML = `<div class="pdfwrap">${note || afs ? `<div class="postin" style="padding:0 8px">${afs}${note}</div>` : ''}<div id="pdfc"><div id="pages"></div></div></div>`;
       attachInk($('#pdfc'));
       renderAttachment($('#pages'), song.pdfId, cleanup, song.pages, sheetWait && paintSheet);
     } else {
@@ -3608,7 +3646,7 @@ function showNoteItem(pl, index) {
   const it = pl.items[index], gone = it.type !== 'note'; // gone: een lied dat er niet meer is
   app.innerHTML = `<header class="top play"><a class="icon plain" href="#/playlist/${pl.id}" aria-label="Terug">${ico('back')}</a><h1>${gone ? 'Niet gevonden' : 'Notitie'}<small>${esc(pl.name)} · ${esc(niceDate(pl.date))}</small></h1>${NUMS_BTN}</header>
     ${it.afspraak ? `<div class="postwrap">${afsBlockHtml(it.afspraak)}</div>` : ''}<div class="notepage">${gone ? 'Dit lied bestaat niet meer.' : esc(it.text || '')}</div><div style="height:70px"></div>
-    <div class="playfoot"><button id="prev" ${index === 0 ? 'disabled' : ''}>◀ Vorige</button><span class="pos">${index + 1} / ${pl.items.length}</span><button id="next" ${index >= pl.items.length - 1 ? 'disabled' : ''}>Volgende ▶</button></div>`;
+    <div class="playfoot"><button id="prev" ${index === 0 ? 'disabled' : ''}>◀ Vorige</button><span class="pos">${index + 1} / ${pl.items.length}</span>${mxBtn()}<button id="next" ${index >= pl.items.length - 1 ? 'disabled' : ''}>Volgende ▶</button></div>`;
   bindAfsBlock(app, pl, index); bindNums(pl, index);
   $('#prev').onclick = () => go(`#/play/${pl.id}/${index - 1}`);
   $('#next').onclick = () => go(`#/play/${pl.id}/${index + 1}`);
@@ -4046,7 +4084,7 @@ const MANUAL = [
     <li><b>Grepen-knop</b>: het akkoordenboek. Typ een akkoord, of tik op een akkoord uit dit lied.</li>
     <li><b>Pijl omlaag</b>: automatisch scrollen. Met − en + regel je de snelheid.</li>
     <li><b>Tekst / PDF</b>: wissel tussen de tekst met akkoorden en het originele blad.</li>
-    ${CAN_FULL ? '<li><b>Volledig scherm</b>: de knop met de vier hoekjes.</li>' : ''}
+    <li><b>Volledig scherm</b>: de knop met de vier hoekjes. Je ziet dan alleen de muziek. In een playlist blijven onderin het <b>vorige</b> en <b>volgende</b> lied staan, en vegen en het pedaal werken gewoon. Ook je post-it en de afspraken zijn dan even weg. Terug? Tik onderin op de knop met de hoekjes.</li>
     <li>Getransponeerd? Met <b>💾 Opslaan in …</b> bewaar je de nieuwe toonsoort vast.</li>
     <li>Tik op een akkoord in de tekst om te zien hoe je het speelt.</li>
     <li>Rechtsboven: 🗒️ <b>post-it</b> bij het lied, en ✏️ <b>Bewerken</b> (titel, nummer, toonsoort, tempo, maatsoort, labels en map).</li>
