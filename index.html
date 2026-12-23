@@ -2385,22 +2385,55 @@ async function importDialog(list) {
   const onlyText = use.length && use.every(isTextKind);
   // Gemengd (met en zonder nummer, of tekst én PDF's, of een OnSong-backup): dan ook 'Automatisch' aanbieden
   const mixed = !!onsong.length || (nums > 0 && nums < use.length) || (use.some(isTextKind) && !onlyText);
-  const def = currentFolder() || (mixed ? 'auto' : nums ? (onlyText ? 'opwAk' : 'opwBl') : (onlyText ? 'overig' : 'muziek'));
+  const liturgie = use.length === 1 && !onsong.length && use[0].kind !== 'image' && /liturgie|orde van dienst|muzikale afspraken/i.test(use[0].name);
+  const def = liturgie ? 'afspraken' : currentFolder() || (mixed ? 'auto' : nums ? (onlyText ? 'opwAk' : 'opwBl') : (onlyText ? 'overig' : 'muziek'));
   const onePdf = use.length === 1 && use[0].kind === 'pdf' && !onsong.length;
   const m = modal(`<h2>Liederen toevoegen</h2>
     <p style="margin-top:0">${lines.join('<br>')}</p>
     ${skip ? `<p class="muted" style="margin-top:0;font-size:13px">${skip} ${skip === 1 ? 'bestand is' : 'bestanden zijn'} geen bladmuziek en ${skip === 1 ? 'wordt' : 'worden'} overgeslagen.</p>` : ''}
     ${onsong.length ? `<p class="muted" style="font-size:13px">Uit OnSong komen je liederen (PDF's en akkoorden) en je sets als playlists.</p>` : ''}
     ${mapChoiceHtml('oMap', def, mixed, 'Automatisch: met een Opwekking-nummer naar Opwekking Bladmuziek (tekst naar Opwekking Akkoorden). Zonder nummer naar Muziek (tekst naar OTH).')}
+    ${onsong.length ? '' : importListHtml(use.length === 1 ? parseSongName(use[0].name, true).title : '', litDate(use[0].name))}
     ${onePdf ? `<label class="pick"><input type="checkbox" id="oSplit"><span>Hier staan <b>meerdere liederen</b> in: daarna opknippen in losse liederen</span></label>` : ''}
     ${plainNum ? `<label class="pick"><input type="checkbox" id="oOpw" checked><span>Een los nummer aan het begin van de bestandsnaam is een <b>Opwekking-nummer</b></span></label>` : ''}
     ${kinds.pdf || onsong.length ? `<label class="pick"><input type="checkbox" id="oTxt" checked><span>Akkoorden ook als tekst uit de PDF's halen, zodat je kunt transponeren${kinds.pdf > 20 || onsong.length ? ' (duurt bij veel bestanden een stuk langer)' : ''}</span></label>` : ''}
     <p class="muted" style="font-size:13px">Bestanden die er al in staan worden overgeslagen.${use.length + onsong.length > 50 ? ' Bij veel bestanden kan dit even duren: laat Liedboek open en het scherm aan.' : ''}</p>
     <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="oGo">Toevoegen</button></div>`);
   bindMapChoice(m, 'oMap');
-  const sp = $('#oSplit', m), tx = $('#oTxt', m);
-  if (sp && tx) sp.onchange = () => { tx.closest('label').hidden = sp.checked; }; // opknippen haalt de tekst per lied op
-  $('#oGo', m).onclick = () => importFiles({ onsong, items: use, skipped: skipNames, opw: $('#oOpw', m) ? $('#oOpw', m).checked : true, extract: !!tx?.checked && !sp?.checked, map: $('input[name=oMap]:checked', m)?.value || def, split: !!sp?.checked });
+  const sp = $('#oSplit', m), tx = $('#oTxt', m), li = $('#oList', m), mapNow = () => $('input[name=oMap]:checked', m)?.value || def;
+  // Uit één document in Muzikale afspraken komen de liederen zelf: naam, datum en liederen kies je dan in het volgende venster
+  const isDoc = () => use.length === 1 && use[0].kind !== 'image' && mapNow() === 'afspraken';
+  const drawList = () => {
+    if (!li) return;
+    $('#oListWrap', m).hidden = !!sp?.checked; // na het opknippen kun je daar een playlist maken
+    $('#oListNew', m).hidden = li.value !== 'new' || isDoc(); $('#oListDoc', m).hidden = li.value !== 'new' || !isDoc();
+  };
+  if (li) li.onchange = drawList;
+  $$('input[name=oMap]', m).forEach(x => x.addEventListener('change', drawList));
+  if (sp) sp.onchange = () => { if (tx) tx.closest('label').hidden = sp.checked; drawList(); }; // opknippen haalt de tekst per lied op
+  const listNow = () => !li?.value || sp?.checked ? null : li.value === 'new' ? { name: $('#oListName', m).value.trim(), date: $('#oListDate', m).value, doc: isDoc() } : { id: li.value };
+  $('#oGo', m).onclick = () => importFiles({ onsong, items: use, skipped: skipNames, opw: $('#oOpw', m) ? $('#oOpw', m).checked : true, extract: !!tx?.checked && !sp?.checked, map: mapNow(), split: !!sp?.checked, list: listNow() });
+}
+// Bij het toevoegen meteen in een playlist zetten: een nieuwe, of een die er al is (komende diensten bovenaan)
+function importListHtml(name, date) {
+  const today = isoDate(new Date()), by = [...S.playlists].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const opts = l => l.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.date ? ' · ' + esc(niceDate(p.date)) : ''}</option>`).join('');
+  const next = by.filter(p => (p.date || '') >= today), past = by.filter(p => (p.date || '') < today).reverse();
+  return `<div id="oListWrap"><label class="f" for="oList">Ook in een playlist?</label>
+    <select id="oList"><option value="">Nee, alleen in Liedboek</option><option value="new">＋ Nieuwe playlist</option>
+      ${next.length ? `<optgroup label="Komend">${opts(next)}</optgroup>` : ''}${past.length ? `<optgroup label="Eerder">${opts(past)}</optgroup>` : ''}</select>
+    <div class="grid2" id="oListNew" hidden><div><label class="f" for="oListName">Naam playlist</label><input type="text" id="oListName" value="${esc(name || 'Zondagochtend')}"></div>
+      <div><label class="f" for="oListDate">Datum</label><input type="date" id="oListDate" value="${date || nextSunday()}"></div></div>
+    <p class="muted" id="oListDoc" style="font-size:13px;margin:8px 0" hidden>Hierna zie je welke liederen erin staan, en kies je wat er in de playlist komt.</p>
+    <div style="height:12px"></div></div>`;
+}
+// Zet de liederen achteraan in de gekozen playlist (een document bovenaan). Wat er al in staat, komt er niet nog een keer in.
+async function addToList(list, songs) {
+  const cur = list.id && S.playlists.find(p => p.id === list.id); if (list.id && !cur) return null;
+  const pl = cur || { id: uid(), name: list.name || 'Playlist', date: list.date || '', items: [], notes: '', created: Date.now() };
+  const add = [...new Set(songs)].filter(s => !pl.items.some(i => i.songId === s.id)), item = s => ({ type: 'song', songId: s.id, transpose: 0 });
+  pl.items = [...add.filter(s => mapOf(s) === 'afspraken').map(item), ...pl.items, ...add.filter(s => mapOf(s) !== 'afspraken').map(item)];
+  await savePlaylist(pl); return { pl, n: add.length };
 }
 // Keuze van de map (knoppen), bij toevoegen en plakken
 function mapChoiceHtml(name, def, withAuto, autoText) {
@@ -2445,12 +2478,12 @@ function goThen(h, fn) {
   if (location.hash === h) { route(); fn(); }
   else { window.addEventListener('hashchange', () => setTimeout(fn, 0), { once: true }); location.hash = h; }
 }
-async function importFiles({ onsong = [], items = [], skipped = [], opw = true, extract = false, map = 'auto', split = false }) {
+async function importFiles({ onsong = [], items = [], skipped = [], opw = true, extract = false, map = 'auto', split = false, list = null }) {
   const setProg = progModal('Bezig met toevoegen…'), job = { stop: false };
   $('#modalBg .modal').insertAdjacentHTML('beforeend', '<div class="actions"><button class="btn sec" id="impStop">Stoppen</button></div>');
   $('#impStop').onclick = e => { job.stop = true; e.target.disabled = true; e.target.textContent = 'Stopt…'; };
   keepAwake(); // niet op wachten: dat mag het toevoegen nooit ophouden
-  const R = { job, unread: 0, left: 0, made: [], linked: 0, dup: 0, dupSongs: [], lists: [], skipped: [...skipped] };
+  const R = { job, unread: 0, left: 0, made: [], linked: 0, dup: 0, dupSongs: [], lists: [], order: [], skipped: [...skipped] };
   try {
     const hashes = await hashIndex(setProg, job);
     for (const o of onsong) {
@@ -2468,6 +2501,20 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
   if (split && !job.stop) { // "Hier staan meerdere liederen in": meteen door naar opknippen
     const s = R.made.find(x => x.pdfId && attachKind(x) === 'pdf') || R.dupSongs.find(x => x.pdfId && !x.pages && attachKind(x) === 'pdf');
     if (s) { toast(R.made.includes(s) ? 'Toegevoegd ✔ Nu opknippen' : 'Deze PDF stond er al in. Nu opknippen', 3000); return go('#/split/' + s.id); }
+  }
+  if (list && R.order.length) {
+    const doc = list.doc && !job.stop ? R.order[0] : null;
+    if (doc) { // een liturgie: de liederen eruit kiezen. Staan er geen in, dan komt het document zelf in de playlist.
+      if (litRefs(await litText(doc)).length) return goThen('#/song/' + doc.id, () => liturgyPlaylist(doc));
+    }
+    const res = await addToList(list, R.order);
+    if (res) {
+      if (!nSkip && !R.left) {
+        toast(!res.n ? `Stond al in “${res.pl.name}”` : list.id ? `${nLied(res.n)} toegevoegd aan “${res.pl.name}” ✔` : `Toegevoegd en playlist gemaakt ✔${doc ? ' Ik vond geen liednummers in het document.' : ''}`, 3500);
+        return go('#/playlist/' + res.pl.id);
+      }
+      R.lists.push(res.pl);
+    }
   }
   if (R.made.length === 1 && !R.linked && !R.lists.length && !R.dup && !nSkip && !job.stop) {
     const lijkt = findDuplicates().some(g => g.songs.includes(R.made[0])); // alleen melden, nooit vanzelf samenvoegen
@@ -2535,7 +2582,9 @@ async function importOne(it, hashes, R, opw, extract, map = 'auto') {
   if (ex0) { // staat er al in (eventueel opgeknipt): wel het label van de map (bijv. "kerst") erbij zetten
     const ex = ex0, has = String(ex.tags || '').toLowerCase().split(/\s*,\s*/);
     if (it.tag && !has.includes(it.tag)) { ex.tags = [ex.tags, it.tag].filter(Boolean).join(', '); await saveSong(ex); }
-    R.dup++; R.dupSongs?.push(ex); return;
+    R.dup++; R.dupSongs?.push(ex);
+    const parts = hashes.get(hash) ? [ex] : S.songs.filter(s => (s.srcHashes || []).some(h => h.startsWith(hash + '#p'))).sort((a, b) => (a.pages?.[0] || 0) - (b.pages?.[0] || 0));
+    R.order?.push(...parts); return;
   }
   const meta = parseSongName(it.name, opw), tags = [meta.tag, it.tag].filter(Boolean).join(', ');
   const text = kind === 'text' ? decodeText(buf) : kind === 'docx' ? await docxTextOrNull(buf) : null;
@@ -2551,7 +2600,7 @@ async function importOne(it, hashes, R, opw, extract, map = 'auto') {
     const target = ex || song;
     if (ex) { ex.content = song.content; ex.key ||= song.key; ex.capo ||= song.capo; ex.textFromPdf = false; R.linked++; } else { setMap(song, tm); R.made.push(song); }
     if (hash) { (target.srcHashes ||= []).push(hash); hashes.set(hash, target); }
-    await saveSong(target); return;
+    await saveSong(target); R.order?.push(target); return;
   }
   const type = kind === 'docx' ? WORD_TYPE : f.type || guessType(it.name) || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg'), id = uid();
   await DB.put('files', { id, name: it.name, type, data: buf });
@@ -2563,7 +2612,7 @@ async function importOne(it, hashes, R, opw, extract, map = 'auto') {
   if (kind === 'pdf' && extract && !(song.content || '').trim()) {
     try { const txt = await guard(pdfToText(buf), WAITS.text, R.job); if (looksLikeChords(txt)) { song.content = txt; song.textFromPdf = true; song.key ||= keyFromChord(firstChord(txt)); } } catch (e) { console.warn(e); }
   }
-  await saveSong(song);
+  await saveSong(song); R.order?.push(song);
 }
 /* ---------- OnSong-backup: liederen, bladmuziek en sets ---------- */
 // OnSong bewaart in 'notes' vaak alleen zijn eigen instellingen (JSON). Die zijn geen notitie.
@@ -4178,6 +4227,8 @@ const MANUAL = [
     <li><b>Uit WhatsApp of e-mail:</b> houd het bestand ingedrukt → <b>Delen</b> → <b>Liedboek</b>.</li>
     <li><b>Uit de bestandsverkenner van je tablet:</b> selecteer de liederen of het zip-bestand → <b>Delen</b> → <b>Liedboek</b> (als de app geïnstalleerd is).</li>
     <li>Daarna kies je de map: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, OTH (Op toon hoogte) of Muzikale afspraken. Alles wat je tegelijk toevoegt, komt in die map. Staat <b>Automatisch</b> erbij? Dan verdeelt de app ze zelf.</li>
+    <li><b>Meteen in een playlist?</b> Kies bij <b>Ook in een playlist?</b> een nieuwe of bestaande playlist. Bij een liturgie kies je daarna welke liederen erin komen.</li>
+    <li><b>Uit Adobe Acrobat:</b> tik bovenin op de <b>deelknop</b> en kies <b>Liedboek</b>. Bij <i>Kopie opslaan</i> staat Liedboek niet: daar toont Acrobat alleen opslagplekken.</li>
     <li>Bestanden die er al in staan, slaat de app over. Op een computer kun je bestanden ook in het venster slepen.</li>
     <li>Het Opwekking-nummer haalt de app uit de bestandsnaam. Bij een PDF met akkoorden haalt hij de tekst er ook uit, zodat je kunt transponeren. Duurt dat te lang bij veel PDF's? Vink het dan uit en doe het later bij <b>Meer → Akkoorden uit PDF's halen</b>.</li>
     <li><b>Eén PDF met meerdere liederen?</b> Vink bij toevoegen <i>Hier staan meerdere liederen in</i> aan. Of open het lied → ✏️ Bewerken → <b>Opknippen in losse liederen</b>.</li>
@@ -5320,7 +5371,7 @@ VIEWS.more = async () => {
       <div class="row-actions"><button class="btn" id="bExp">Backup downloaden</button><button class="btn sec" id="bImp">Backup terugzetten</button></div>
       <p class="muted" id="stats" style="font-size:13px;margin-bottom:0"></p></div>
     <div class="card"><h3>💡 Tips</h3><ul style="margin:0;padding-left:20px">
-      <li>PDF uit WhatsApp of e-mail? Houd het bericht ingedrukt, kies <b>Delen</b> (niet <i>Openen met</i>) en dan <b>Liedboek</b>. Daarna kies je de map.</li>
+      <li>PDF uit WhatsApp of e-mail? Houd het bericht ingedrukt, kies <b>Delen</b> (niet <i>Openen met</i>) en dan <b>Liedboek</b>. Daarna kies je de map en eventueel een playlist.</li>
       <li>Eén PDF met meerdere liederen? Vink bij toevoegen <b>Hier staan meerdere liederen in</b> aan, of open hem, tik op het potlood (Bewerken) en dan op <b>Opknippen in losse liederen</b>.</li>
       <li>Tik in een lied op een akkoord om te zien hoe je het speelt.</li>
       <li>✍️ in een lied: schrijf met je S Pen op het blad. De knop op de pen is de gum.</li>
