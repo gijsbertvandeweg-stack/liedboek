@@ -4027,15 +4027,11 @@ VIEWS.playlists = () => {
   draw();
 };
 /* ---------- Playlist delen: WhatsApp, e-mail, kopiëren, of met bladmuziek ---------- */
+// Alleen nummer en titel: toon, tempo, volgorde en notities blijven in Liedboek zelf
 function playlistText(pl) {
-  let n = 0;
-  const lines = pl.items.filter(Boolean).map(it => {
-    if (it.type === 'note') return `   (${(it.text || '').split('\n')[0]})`;
-    const s = songById(it.songId), k = s ? songKey(s) : '';
-    if (s && mapOf(s) === 'afspraken') return `   (${s.title})`; // bijv. de liturgie bovenaan
-    return `${++n}. ${s?.number ? 'Opw ' + s.number + ' – ' : ''}${s?.title || '?'}${k ? ' (' + keyAfter(k, it.transpose || 0) + ')' : ''}`;
-  });
-  return `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}\n\n${lines.join('\n')}${pl.notes ? '\n\n' + pl.notes : ''}`.trim();
+  const songs = pl.items.filter(it => it && it.type !== 'note').map(it => songById(it.songId)).filter(s => s && mapOf(s) !== 'afspraken');
+  const lines = songs.map((s, i) => `${i + 1}. ${s.number ? 'Opw ' + s.number + ' – ' : ''}${s.title || '?'}`);
+  return `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}\n\n${lines.join('\n')}`.trim();
 }
 function sharePlaylist(pl) {
   const subject = `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}`;
