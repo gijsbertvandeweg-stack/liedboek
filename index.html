@@ -117,6 +117,9 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:3px solid var(
 .chips select{width:auto;min-height:38px;margin-left:auto;padding:7px 32px 7px 14px;font-size:14px;border-radius:999px}
 .chips.scroll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:-5px -16px;padding:5px 16px;scroll-padding:0 16px}
 .chips.scroll::-webkit-scrollbar{display:none}
+#kchips{margin-top:3px}
+@media(min-width:700px){.toolbar #kchips{margin-top:8px}}
+.list>h3.kh{text-transform:none;letter-spacing:0;font-size:15px!important}
 @media(min-width:700px){.toolbar .chips.scroll{flex-wrap:wrap;overflow:visible;margin:0;padding:0}}
 /* lijsten: elke regel een eigen kaartje */
 .list{max-width:900px;margin:0 auto;padding:8px 16px 28px}
@@ -231,6 +234,7 @@ body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(
 .sheet .ly{white-space:pre-wrap;min-height:1.35em}
 .sheet .chordsonly{color:var(--muted);white-space:pre}
 .sheet .chordsonly b{color:var(--chord);font-size:.88em}
+.sheet .chordsonly.bars{white-space:pre-wrap} /* "|Gm C|": loopt op een smal scherm door op de volgende regel */
 .sheet [data-c]{cursor:pointer}
 .sheet .sh{font-weight:600;margin:1em 0 .25em;color:var(--muted);font-size:.72em;text-transform:uppercase;letter-spacing:.06em}
 .sheet .cm{font-style:italic;color:var(--muted);margin:.4em 0}
@@ -721,7 +725,7 @@ const NORM = {
   },
 };
 const okRec = x => x && typeof x === 'object' && x.id != null;
-const ui = { q: '', filter: 'alle', sort: 'titel', nq: '' };
+const ui = { q: '', filter: 'alle', sort: 'titel', key: '', nq: '' };
 const DEFAULT_SETTINGS = { theme: 'auto', accidentals: 'auto', font: Math.min(screen.width, screen.height) <= 600 ? 18 : 20, speed: 3, finger: 'auto', metroVol: 0.7, zang: false, ink: { tool: 'pen', color: 0, size: 1 }, pedal: true, pedalMode: 'page', instrument: 'gitaar' };
 /* Instellingen in een backup. Alleen wat hier staat gaat mee en komt terug, en alleen met een waarde die de app kent:
    een beschadigd of zelfgemaakt bestand kan de app dus niet stukmaken. Wat bij het apparaat hoort (pen gezien, datum van
@@ -814,18 +818,34 @@ function stripParen(t) {
   t = String(t).replace(/^\(/, '');
   return t.endsWith(')') && t.split(')').length > t.split('(').length ? t.slice(0, -1) : t;
 }
-function lineIsChords(line) {
-  const toks = String(line).trim().split(/\s+/).filter(Boolean); if (!toks.length) return false;
+// "|Gm", "C2/E|" en "G|D": maatstrepen die tegen de akkoorden aan staan. Geeft de losse stukjes, of null als er iets anders tussen staat
+function barParts(t) {
+  t = String(t); if (!t.includes('|')) return null;
+  const p = t.split(/(:?\|+:?)/).filter(Boolean);
+  return p.length > 1 && p.every(x => isChord(stripParen(x)) || (FILLER_RE.test(x) && !x.includes('-'))) ? p : null;
+}
+const BAR_GLUED = /\|:?[^\s|:]|[^\s|:]:?\|/;
+// glued = false: alleen regels waar alles los van elkaar staat
+function lineIsChords(line, glued = true) {
+  line = String(line); const toks = line.trim().split(/\s+/).filter(Boolean); if (!toks.length) return false;
   let n = 0;
-  for (const t of toks) { if (isChord(stripParen(t))) n++; else if (!FILLER_RE.test(t)) return false; }
+  for (const t of toks) {
+    if (isChord(stripParen(t))) { n++; continue; } if (FILLER_RE.test(t)) continue;
+    const p = glued && !/--/.test(line) && barParts(t); if (!p) return false; // "E|--0--2--|" is gitaartabulatuur
+    n += p.filter(x => isChord(stripParen(x))).length;
+  }
   return n > 0;
 }
+// "Intro:|G D|" wordt ["Intro:", "|G D|"]; bij "G D:|" hoort de dubbele punt bij de maatstreep
+function barLabel(line) { const m = String(line).match(/^(\s*[^:|\[\]{}]{2,24}:)(\|.*)$/); return m && !lineIsChords(line) ? [m[1], m[2]] : ['', String(line)]; }
+// De akkoorden uit een regel, zonder haakjes en maatstrepen
+const chordsIn = line => barLabel(line)[1].trim().split(/\s+/).flatMap(t => isChord(stripParen(t)) ? [t] : barParts(t) || []).map(stripParen).filter(isChord);
 function trChord(c, steps, flat) {
   const m = c.match(CHORD_RE); if (!m) return c;
   const n = (r, a) => { const i = NOTE_IDX[r + a]; if (i === undefined) return r + a; return (flat ? FLAT : SHARP)[((i + steps) % 12 + 12) % 12]; };
   return n(m[1], m[2]) + m[3] + (m[4] ? '/' + n(m[4], m[5]) : '');
 }
-function trTok(t, steps, flat) { const m = t.match(/^(\(?)(.*?)(\)?)$/); return isChord(m[2]) ? m[1] + trChord(m[2], steps, flat) + m[3] : t; }
+function trTok(t, steps, flat) { const m = t.match(/^(\(?)(.*?)(\)?)$/); if (isChord(m[2])) return m[1] + trChord(m[2], steps, flat) + m[3]; const p = barParts(t); return p ? p.map(x => trTok(x, steps, flat)).join('') : t; }
 function trChordLine(line, steps, flat) {
   let out = ''; const re = /\S+/g; let m;
   while ((m = re.exec(line))) {
@@ -856,15 +876,22 @@ function keyAfter(key, steps) {
   const j = ((i + steps) % 12 + 12) % 12; return minor ? MIN_KEYS[j] : MAJ_KEYS[j];
 }
 function firstChord(text) {
+  let bar = ''; // een regel als "|Gm C|" is vaak een intro en zegt weinig over de toonsoort: alleen gebruiken als er niets anders is
   for (const line of String(text || '').split('\n')) {
     const br = line.match(/\[([^\]]+)\]/g); if (br) for (const b of br) { const c = b.slice(1, -1); if (isChord(c)) return c; }
-    if (lineIsChords(line)) { const t = line.trim().split(/\s+/).map(stripParen).find(isChord); if (t) return t; }
+    if (lineIsChords(line, false)) { const t = chordsIn(line)[0]; if (t) return t; }
+    else if (!bar && lineIsChords(line)) bar = chordsIn(line)[0];
   }
-  return '';
+  return bar;
 }
 // "72" wordt "72 bpm"; een tempo in woorden blijft zoals het is
 function bpmText(t) { t = String(t || '').trim(); const m = t.match(/^(\d+(?:[.,]\d+)?)\s*(?:bpm)?$/i); if (!m) return t; const n = Math.round(parseFloat(m[1].replace(',', '.'))); return n ? n + ' bpm' : ''; }
 function songKey(song) { return keyFromChord(song.key) || keyFromChord(firstChord(song.content)); }
+// Volgorde op toonsoort: C, Cm, C#, C#m … Bm. C# en Db klinken gelijk en krijgen hetzelfde nummer. Geen toonsoort (of een document met afspraken): 99
+function keyRank(song) {
+  const k = mapOf(song) === 'afspraken' ? '' : songKey(song), i = NOTE_IDX[k.replace(/m$/, '')];
+  return i === undefined ? 99 : i * 2 + (k.endsWith('m') ? 1 : 0);
+}
 function useFlat(key, text) {
   const a = S.settings.accidentals; if (a === '#') return false; if (a === 'b') return true;
   if (key) return FLAT_KEYS.has(key);
@@ -911,8 +938,8 @@ function parseSong(text) {
     const lm = raw.match(LABEL_LINE); if (lm && lineIsChords(lm[2])) { out.push({ type: 'chords', text: raw }); continue; }
     if (isHeading(t)) { out.push({ type: 'heading', text: t.replace(/:$/, '') }); continue; }
     if (lineIsChords(raw)) {
-      const nx = lines[i + 1];
-      if (nx !== undefined && nx.trim() && !lineIsChords(nx) && !/^\{/.test(nx.trim()) && (!isHeading(nx.trim()) || lyricLine(nx.trim())) && !/\[[^\]]+\]/.test(nx)) {
+      const nx = lines[i + 1], nl = nx !== undefined && BAR_GLUED.test(raw + ' ' + nx) && nx.match(LABEL_LINE); // "Intro: |G D|" is geen tekst om eronder te zetten
+      if (nx !== undefined && nx.trim() && !lineIsChords(nx) && !(nl && lineIsChords(nl[2])) && !/^\{/.test(nx.trim()) && (!isHeading(nx.trim()) || lyricLine(nx.trim())) && !/\[[^\]]+\]/.test(nx)) {
         out.push({ type: 'line', segs: pairSegs(raw, nx) }); i++; continue;
       }
       out.push({ type: 'chords', text: raw }); continue;
@@ -923,7 +950,11 @@ function parseSong(text) {
   while (out.length && out[out.length - 1].type === 'blank') out.pop();
   return out;
 }
-function chordsHtml(text) { return esc(text).replace(/\S+/g, tok => isChord(stripParen(tok)) ? `<b data-c="${tok}">${tok}</b>` : tok); }
+function chordsHtml(text, tag = 'b') {
+  const one = t => isChord(stripParen(t)) ? `<${tag} data-c="${esc(t)}">${esc(t)}</${tag}>` : esc(t);
+  const [label, rest] = barLabel(text);
+  return esc(label) + rest.replace(/\S+/g, t => isChord(stripParen(t)) ? one(t) : (barParts(t) || [t]).map(one).join(''));
+}
 function renderSong(text, showChords = true) {
   // Zonder akkoorden (zangers): akkoordregels weg, en dan ook geen dubbele witregels waar die stonden
   let h = '', blank = true;
@@ -938,18 +969,18 @@ function renderSong(text, showChords = true) {
     if (b.type === 'heading') h += `<div class="sh">${esc(b.text)}</div>`;
     else if (b.type === 'comment') h += `<div class="cm">${esc(b.text)}</div>`;
     else if (b.type === 'text') h += `<div class="ln">${esc(showChords ? b.text : b.text.trim())}</div>`; // zonder akkoorden alles netjes links
-    else if (b.type === 'chords') h += `<div class="ln chordsonly">${chordsHtml(b.text)}</div>`;
+    else if (b.type === 'chords') h += `<div class="ln chordsonly${BAR_GLUED.test(b.text) ? ' bars' : ''}">${chordsHtml(b.text)}</div>`;
     else if (b.type === 'line') {
-      h += '<div class="ln wc">' + b.segs.map(s => `<span class="sg"><span class="ch"${s.c ? ` data-c="${esc(s.c)}"` : ''}>${esc(s.c)}</span><span class="ly">${esc(s.t)}</span></span>`).join('') + '</div>';
+      h += '<div class="ln wc">' + b.segs.map(s => `<span class="sg"><span class="ch"${s.c && !barParts(s.c) ? ` data-c="${esc(s.c)}">${esc(s.c)}` : '>' + chordsHtml(s.c, 'span')}</span><span class="ly">${esc(s.t)}</span></span>`).join('') + '</div>';
     }
   }
   return h || '<div class="muted">(nog geen tekst)</div>';
 }
 function collectChords(text) {
-  const seen = []; const add = c => { c = stripParen(c); if (isChord(c) && !seen.includes(c)) seen.push(c); };
+  const seen = []; const add = line => chordsIn(line).forEach(c => { if (!seen.includes(c)) seen.push(c); });
   for (const b of parseSong(text)) {
-    if (b.type === 'line') b.segs.forEach(s => s.c && s.c.split(/\s+/).forEach(add));
-    else if (b.type === 'chords') b.text.split(/\s+/).forEach(add);
+    if (b.type === 'line') b.segs.forEach(s => s.c && add(s.c));
+    else if (b.type === 'chords') add(b.text);
   }
   return seen;
 }
@@ -1633,15 +1664,16 @@ function pageChords(tc) {
     const line = new Map(); // per letter: de akkoorden en de rest op deze regel
     for (const c of words) {
       const k = c.f + '|' + Math.round(c.h * 2), g = line.get(k) || { ok: [], rest: 0 }; line.set(k, g);
-      const spot = (t, x, w) => g.ok.push({ x, y: c.y, w, h: c.h, up: c.up, low: c.low, t, k, font: tc.styles[c.f]?.fontFamily || 'sans-serif' });
-      const toks = [...c.s.matchAll(/\S+/g)], clean = t => stripParen(pdfChordText(t));
+      const spot = (t, x, w, bar) => g.ok.push({ ...bar, x, y: c.y, w, h: c.h, up: c.up, low: c.low, t, k, font: tc.styles[c.f]?.fontFamily || 'sans-serif' });
+      // "|Gm C2/E|": de maatstrepen los van de akkoorden bekijken
+      const toks = [...c.s.matchAll(/\S+/g)].flatMap(m => { let i = m.index; const p = !/--/.test(c.s) && barParts(pdfChordText(m[0])); return p ? p.map(x => { const at = i - m.index, end = at + x.length, o = Object.assign([m[0].slice(at, end)], { index: i, barL: m[0][at - 1] === '|', barR: /^:?\|/.test(m[0].slice(end)) }); i += x.length; return o; }) : [m]; }), clean = t => stripParen(pdfChordText(t));
       const one = pdfChordText(c.s).replace(/ /g, '');
       // ver uit elkaar gezette letters: "F 2 / A" is één akkoord
       if (toks.length > 1 && one.length <= 12 && isChord(stripParen(one)) && !toks.every(m => isChord(clean(m[0])))) spot(one, c.x, c.w);
       else if (toks.every(m => isChord(clean(m[0])) || FILLER_RE.test(m[0])) && toks.some(m => isChord(clean(m[0])))) {
         measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = '20px ' + (tc.styles[c.f]?.fontFamily || 'sans-serif');
         const len = n => measureCtx.measureText(c.s.slice(0, n)).width, all = len(c.s.length) || 1;
-        for (const m of toks) if (isChord(clean(m[0]))) spot(pdfChordText(m[0]), c.x + c.w * len(m.index) / all, c.w * (len(m.index + m[0].length) - len(m.index)) / all);
+        for (const m of toks) if (isChord(clean(m[0]))) spot(pdfChordText(m[0]), c.x + c.w * len(m.index) / all, c.w * (len(m.index + m[0].length) - len(m.index)) / all, m.barL || m.barR ? { barL: m.barL, barR: m.barR } : null);
       } else if (!/^[\s\d.:|\-–]+$/.test(c.s)) g.rest++;
     }
     for (const g of line.values()) {
@@ -1891,14 +1923,14 @@ function paintChords(canvas, vp, list, steps, flat) {
   for (const c of list) if (c.sure === false) { g.fillStyle = '#d97706'; g.font = `700 ${c.h * z * 0.8}px sans-serif`; g.fillText('?', (c.x + c.w) * z, (c.y - c.h * 0.35) * z); } // niet goed te lezen: laten staan
   const at = list.filter(c => c.sure !== false).map(c => { const [x, y] = c.view ? [c.x * z, c.y * z] : vp.convertToViewportPoint(c.x, c.y); return { c, x, y, h: c.h * z, w: c.w * z }; });
   for (const { c, x, y, h, w } of at) { // eerst alles weghalen, dan pas schrijven
-    const left = Math.max(0, x - h * 0.06), up = Math.max(0, y - Math.max(c.up * z * 0.8, h * 0.8)), px = g.getImageData(Math.round(left), Math.round(up), 1, 1).data;
+    const left = Math.max(0, x - (c.barL ? 0 : h * 0.06)), up = Math.max(0, y - Math.max(c.up * z * 0.8, h * 0.8)), px = g.getImageData(Math.round(left), Math.round(up), 1, 1).data;
     g.fillStyle = px[0] > 200 && px[1] > 200 && px[2] > 200 ? `rgb(${px[0]},${px[1]},${px[2]})` : '#fff';
-    g.fillRect(left, up, w + h * 0.12, y + h * 0.24 - c.low * z - up);
+    g.fillRect(left, up, w + h * (c.barR ? 0.05 : 0.12), y + h * 0.24 - c.low * z - up);
   }
   g.fillStyle = '#0b4fc4'; // blauw: zo zie je dat dit niet de akkoorden uit de PDF zijn
-  for (const { c, x, y, h } of at) {
+  for (const { c, x, y, h, w } of at) {
     const t = trTok(c.t, steps, flat), next = Math.min(...at.filter(o => Math.abs(o.y - y) < h * 0.5 && o.x > x + 1).map(o => o.x), canvas.width);
-    g.font = `600 ${h}px ${c.font}`; g.fillText(t, x, y, Math.max(h * 0.5, next - x - h * 0.25));
+    g.font = `600 ${h}px ${c.font}`; g.fillText(t, x, y, Math.max(h * 0.5, c.barR ? w : next - x - h * 0.25)); // een maatstreep die ertegenaan staat blijft vrij
   }
   g.restore();
 }
@@ -3029,6 +3061,7 @@ window.addEventListener('unhandledrejection', e => softError(e.reason));
 /* ---------- Liederen ---------- */
 function sortedSongs(list) {
   const by = ui.sort;
+  if (by === 'toon') return list.map(s => [keyRank(s), s]).sort((a, b) => a[0] - b[0] || a[1].title.localeCompare(b[1].title, 'nl')).map(x => x[1]);
   return [...list].sort((a, b) => {
     if (by === 'nummer') return (parseInt(a.number) || 1e9) - (parseInt(b.number) || 1e9) || a.title.localeCompare(b.title, 'nl');
     if (by === 'recent') return (b.updated || 0) - (a.updated || 0);
@@ -3088,8 +3121,8 @@ VIEWS.songs = () => {
   ui.filter = OLD_BANK[ui.filter] || ui.filter; if (!F[ui.filter]) ui.filter = 'alle';
   app.innerHTML = `<header class="top root"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><a class="icon" id="chordTop" href="#/chords" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek"><span class="chordico">${chordIco()}</span></a><button class="icon" id="impTop" title="Bestanden toevoegen" aria-label="Bestanden toevoegen">${ico('import')}</button><button class="icon" id="fab" title="${ui.filter === 'lists' ? 'Nieuwe playlist' : 'Lied toevoegen'}" aria-label="Toevoegen">${ico('plus')}</button></header>
   <div class="toolbar"><div class="srow"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst" value="${esc(ui.q)}">
-  <select id="sort" aria-label="Sorteren"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option></select></div>
-  <div class="chips scroll" id="fchips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}</div></div>
+  <select id="sort" aria-label="Sorteren"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option><option value="toon">Toonsoort</option></select></div>
+  <div class="chips scroll" id="fchips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}</div><div class="chips scroll" id="kchips" role="group" aria-label="Toonsoort" hidden></div></div>
   ${backupDue() ? `<div class="toolbar" id="bkHint" style="padding-top:0"><div class="card hint" style="margin:0"><b>Tijd voor een backup</b><p style="margin:4px 0 10px;font-size:15px">${lastBackup() ? 'Je laatste backup is van ' + new Date(lastBackup()).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' }) + '.' : 'Je hebt nog geen backup gemaakt.'} Alles staat alleen op dit apparaat. Gaat het stuk of kwijt, dan zet je met een backup alles zo terug.</p><div class="row-actions" style="margin-top:0"><button class="btn" id="bkNow">Backup maken</button><button class="btn sec" id="bkLater">Later</button></div></div></div>` : ''}
   <div id="list" class="list"></div>`;
   $('#sort').value = ui.sort;
@@ -3097,17 +3130,31 @@ VIEWS.songs = () => {
   { const fc = $('#fchips'), on = $('.chip.on', fc); fc.scrollLeft = ui.chipX || 0; if (on && (on.offsetLeft + on.offsetWidth > fc.scrollLeft + fc.clientWidth || on.offsetLeft < fc.scrollLeft)) fc.scrollLeft = on.offsetLeft - 16; }
   if (ui.filter === 'lists') { $('#sort').hidden = true; $('#q').placeholder = 'Zoek een playlist…'; }
   let swipe = null;
+  const keyName = set => [...set].sort().join(' / '); // "C# / Db" als beide schrijfwijzen voorkomen
   const draw = () => {
     swipe?.reset();
     const q = fold(ui.q).trim();
     if (ui.filter === 'lists') { $('#list').innerHTML = playlistsHtml(q); return; }
     const f = ui.filter;
     let list = S.songs.filter(s => inBank(s, f));
+    const byKey = ui.sort === 'toon', ranks = new Map(), names = {}, kc = $('#kchips');
+    kc.hidden = !byKey;
+    if (byKey) { // rij met de toonsoorten die in deze map voorkomen
+      for (const s of list) { const n = keyRank(s); ranks.set(s, n); (names[n] ||= new Set()).add(n === 99 ? 'Geen toonsoort' : songKey(s)); }
+      if (!names[ui.key]) ui.key = '';
+      const x = kc.scrollLeft;
+      kc.innerHTML = [['', 'Alle tonen'], ...Object.keys(names).map(Number).sort((a, b) => a - b).map(n => [n, keyName(names[n])])]
+        .map(([n, t]) => `<button class="chip ${String(ui.key) === String(n) ? 'on' : ''}" aria-pressed="${String(ui.key) === String(n)}" data-key="${n}">${esc(t)}</button>`).join('');
+      kc.scrollLeft = x;
+      if (ui.key !== '') list = list.filter(s => String(ranks.get(s)) === ui.key);
+    }
     if (q) list = list.filter(s => songFold(s).includes(q));
     list = sortedSongs(list);
+    let last = null;
     $('#list').innerHTML = list.map(s => {
+      const n = byKey && ui.key === '' ? ranks.get(s) : null, head = n !== last ? `<h3 class="kh">${esc(keyName(names[n]))}</h3>` : ''; last = n; // kopje per toonsoort
       const sub = [hit(s.artist, q), hit(s.tags, q)].filter(Boolean).join(' · '), doc = mapOf(s) === 'afspraken', key = doc ? '' : songKey(s), bpm = doc ? '' : bpmText(s.tempo); // tweede regel alleen als er iets te melden is
-      return `<div class="swipe" data-id="${s.id}"><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${hit(s.number, q)}</span>
+      return head + `<div class="swipe" data-id="${s.id}"><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${hit(s.number, q)}</span>
       <div class="main"><div class="t">${hit(s.title || '(zonder titel)', q)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>
       ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${bpm ? `<span class="tag">${esc(bpm)}</span>` : ''}${key ? `<span class="tag key" title="Toonsoort">${esc(key)}</span>` : ''}</a></div>`;
     }).join('')
@@ -3115,7 +3162,8 @@ VIEWS.songs = () => {
   };
   $('#q').oninput = e => { ui.q = e.target.value; draw(); };
   $$('[data-f]').forEach(b => b.onclick = () => { ui.chipX = $('#fchips').scrollLeft; ui.filter = b.dataset.f; VIEWS.songs(); });
-  $('#sort').onchange = e => { ui.sort = e.target.value; draw(); };
+  $('#sort').onchange = e => { ui.sort = e.target.value; ui.key = ''; draw(); };
+  $('#kchips').onclick = e => { const b = e.target.closest('[data-key]'); if (b) { ui.key = b.dataset.key; draw(); } };
   $('#fab').onclick = ui.filter === 'lists' ? newPlaylistDialog : addMenu; $('#impTop').onclick = pickAndImport; $('#metroTop').onclick = () => Metro.open(null);
 
   // Een lied of playlist naar links vegen: de knop Verwijderen komt tevoorschijn
@@ -4069,7 +4117,7 @@ const MANUAL = [
     <li>Zoek op titel, nummer, artiest, label of een stukje tekst.</li>
     <li>Hoofdletters en accenten maken bij het zoeken niet uit: <i>elan</i> vindt ook <i>Élan</i>.</li>
     <li>Met de knoppen bovenin kies je een map, bijv. <b>Opwekking Akkoorden</b>.</li>
-    <li>Sorteren kan op <b>A–Z</b>, <b>Nummer</b> of <b>Recent</b>.</li>
+    <li>Sorteren kan op <b>A–Z</b>, <b>Nummer</b>, <b>Recent</b> of <b>Toonsoort</b>. Kies je Toonsoort, dan verschijnt er een rij met tonen: tik op bijvoorbeeld <b>G</b> en je ziet alleen de liederen in G.</li>
     <li>Wil je sommige mappen niet zien? <b>Meer → Mappen op het beginscherm</b>. Er wordt niets verwijderd.</li>
     <li>Lied weg? Veeg het naar links en tik op <b>Verwijderen</b>.</li></ul>`],
   ['🎵', 'Een lied spelen', `<p>Bovenin een lied staat een balk met knoppen. Op een telefoon kun je die balk opzij schuiven.</p><ul>
