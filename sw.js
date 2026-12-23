@@ -31,10 +31,10 @@ async function handleShare(request) {
   try {
     const fd = await request.formData();
     const db = await openInbox();
-    const items = [];
+    const items = [], start = Date.now(); // het volgnummer houdt de volgorde van delen vast
     for (const f of fd.getAll('files')) {
       if (f && typeof f === 'object' && 'arrayBuffer' in f) {
-        items.push({ id: Date.now() + '-' + Math.random(), name: f.name || 'gedeeld-bestand', type: f.type || '', data: f }); // als bestand bewaren: een grote zip past niet in het geheugen
+        items.push({ id: start + '-' + String(items.length).padStart(5, '0') + '-' + Math.random(), name: f.name || 'gedeeld-bestand', type: f.type || '', data: f }); // als bestand bewaren: een grote zip past niet in het geheugen
       }
     }
     const text = ['title', 'text', 'url'].map(k => fd.get(k)).filter(v => typeof v === 'string' && v.trim()).join('\n');
