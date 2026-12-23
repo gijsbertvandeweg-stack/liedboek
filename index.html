@@ -2361,7 +2361,16 @@ function zipItems(z) {
   });
 }
 const IMPORT_KINDS = ['pdf', 'image', 'docx', 'text'];
-async function importDialog(list) {
+// Staan er in dit bestand meerdere liednummers (en geen akkoorden)? Dan is het een liturgie, hoe het bestand ook heet
+async function fileIsLiturgy(it) {
+  try {
+    const buf = await readBytes(await guard(it.load(), WAITS.zip));
+    const t = it.kind === 'pdf' ? await guard(pdfToText(buf, null, true), WAITS.text) : it.kind === 'docx' ? await docxToText(buf) : it.kind === 'text' ? decodeText(buf) : '';
+    return !looksLikeChords(t) && new Set(litRefs(t).map(r => r.b + r.num)).size > 1;
+  } catch (e) { console.warn(e); return false; } // bij het toevoegen volgt vanzelf de melding
+}
+// forList: gekozen via de ＋ bij Playlists, dan staat 'Nieuwe playlist' al klaar
+async function importDialog(list, forList = false) {
   const files = [...list]; if (!files.length) return;
   const json = files.filter(f => fileKind(f) === 'json'); if (json.length && files.length === 1) return importBackupFile(json[0]);
   const onsong = [], items = [], bad = [], backs = [];
@@ -2391,10 +2400,11 @@ async function importDialog(list) {
   const onlyText = use.length && use.every(isTextKind);
   // Gemengd (met en zonder nummer, of tekst én PDF's, of een OnSong-backup): dan ook 'Automatisch' aanbieden
   const mixed = !!onsong.length || (nums > 0 && nums < use.length) || (use.some(isTextKind) && !onlyText);
-  const liturgie = use.length === 1 && !onsong.length && use[0].kind !== 'image' && /liturgie|orde van dienst|muzikale afspraken/i.test(use[0].name);
+  let liturgie = use.length === 1 && !onsong.length && use[0].kind !== 'image' && /liturgie|orde van dienst|muzikale afspraken/i.test(use[0].name);
+  if (forList && !liturgie && use.length === 1 && !onsong.length && use[0].kind !== 'image') { fetchingModal(); liturgie = await fileIsLiturgy(use[0]); if (!$('#modalBg')) return; }
   const def = liturgie ? 'afspraken' : currentFolder() || (mixed ? 'auto' : nums ? (onlyText ? 'opwAk' : 'opwBl') : (onlyText ? 'overig' : 'muziek'));
   const onePdf = use.length === 1 && use[0].kind === 'pdf' && !onsong.length;
-  const m = modal(`<h2>Liederen toevoegen</h2>
+  const m = modal(`<h2>${forList ? 'Playlist maken' : 'Liederen toevoegen'}</h2>
     <p style="margin-top:0">${lines.join('<br>')}</p>
     ${skip ? `<p class="muted" style="margin-top:0;font-size:13px">${skip} ${skip === 1 ? 'bestand is' : 'bestanden zijn'} geen bladmuziek en ${skip === 1 ? 'wordt' : 'worden'} overgeslagen.</p>` : ''}
     ${onsong.length ? `<p class="muted" style="font-size:13px">Uit OnSong komen je liederen (PDF's en akkoorden) en je sets als playlists.</p>` : ''}
@@ -2414,7 +2424,7 @@ async function importDialog(list) {
     $('#oListWrap', m).hidden = !!sp?.checked; // na het opknippen kun je daar een playlist maken
     $('#oListNew', m).hidden = li.value !== 'new' || isDoc(); $('#oListDoc', m).hidden = li.value !== 'new' || !isDoc();
   };
-  if (li) li.onchange = drawList;
+  if (li) { li.onchange = drawList; if (forList) { li.value = 'new'; drawList(); } }
   $$('input[name=oMap]', m).forEach(x => x.addEventListener('change', drawList));
   if (sp) sp.onchange = () => { if (tx) tx.closest('label').hidden = sp.checked; drawList(); }; // opknippen haalt de tekst per lied op
   const listNow = () => !li?.value || sp?.checked ? null : li.value === 'new' ? { name: $('#oListName', m).value.trim(), date: $('#oListDate', m).value, doc: isDoc() } : { id: li.value };
@@ -3294,7 +3304,7 @@ VIEWS.songs = () => {
   $$('[data-f]').forEach(b => b.onclick = () => { ui.chipX = $('#fchips').scrollLeft; ui.filter = b.dataset.f; VIEWS.songs(); });
   $('#sort').onchange = e => { ui.sort = e.target.value; ui.key = ''; draw(); };
   $('#kchips').onclick = e => { const b = e.target.closest('[data-key]'); if (b) { ui.key = b.dataset.key; draw(); } };
-  $('#fab').onclick = ui.filter === 'lists' ? newPlaylistDialog : addMenu; $('#impTop').onclick = pickAndImport; $('#metroTop').onclick = () => Metro.open(null);
+  $('#fab').onclick = ui.filter === 'lists' ? playlistMenu : addMenu; $('#impTop').onclick = pickAndImport; $('#metroTop').onclick = () => Metro.open(null);
 
   // Een lied of playlist naar links vegen: de knop Verwijderen komt tevoorschijn
   swipe = swipeList($('#list'), async el => {
@@ -3976,6 +3986,25 @@ function playlistsHtml(q = '') {
     <div class="main"><div class="t">${hit(p.name, q)}</div><div class="s">${p.date ? esc(niceDate(p.date)) + ' · ' : ''}${nLied(p.items.filter(i => i.type !== 'note').length)}</div></div></a></div>`;
   return `${upcoming.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Komend</h3>${upcoming.map(row).join('')}` : ''}${past.length ? `<h3 class="muted" style="font-size:13px;text-transform:uppercase">Eerder</h3>${past.map(row).join('')}` : ''}${list.length ? '' : `<div class="empty-state">${S.playlists.length ? 'Niets gevonden.' : 'Nog geen playlists.<br>Tik bovenin op <b>＋</b> om er een te maken.'}</div>`}`;
 }
+// De ＋ bij Playlists: een lege playlist, of een playlist uit een PDF of Word-bestand
+function playlistMenu() {
+  const docs = S.songs.filter(s => mapOf(s) === 'afspraken').sort((a, b) => (b.created || 0) - (a.created || 0));
+  const m = modal(`<h2>Nieuwe playlist</h2>
+    <button class="btn block" data-a="files">📂 Uit een PDF of Word-bestand<br><small style="font-weight:400">Een liturgie of losse liederen, uit ${PICK_FROM}</small></button>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">${APPLE_TOUCH ? '<b>Kies bestand → Blader</b>' : PICK_HOW}</p>
+    ${docs.length ? '<button class="btn sec block" data-a="doc">🎵 Uit een document in Liedboek<br><small style="font-weight:400">Een liturgie die al bij Muzikale afspraken staat</small></button>' : ''}
+    <button class="btn sec block" data-a="new">✏️ Lege playlist<br><small style="font-weight:400">Je kiest daarna zelf de liederen</small></button>
+    <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
+  $$('[data-a]', m).forEach(b => b.onclick = async () => {
+    const a = b.dataset.a; if (a === 'new') return newPlaylistDialog(); if (a === 'doc') return playlistDocs(docs);
+    closeModal(); const files = await pickFiles('', true, true); if (files.length) importDialog(files, true);
+  });
+}
+function playlistDocs(docs) {
+  const m = modal(`<h2>Welk document?</h2><div class="alist">${docs.map(d => `<button class="row" data-d="${d.id}"><div class="main"><div class="t">${esc(d.title)}</div>${S.playlists.some(p => p.fromDoc === d.id) ? '<div class="s">Er is al een playlist van gemaakt</div>' : ''}</div>${ico('next', 18)}</button>`).join('')}</div>
+    <div class="actions"><button class="btn sec" data-close>Annuleren</button></div>`);
+  $$('[data-d]', m).forEach(b => b.onclick = () => liturgyPlaylist(songById(b.dataset.d)));
+}
 function newPlaylistDialog() {
   const m = modal(`<h2>Nieuwe playlist</h2><label class="f">Naam</label><input type="text" id="pn" value="Zondagochtend">
     <label class="f">Datum</label><input type="date" id="pd" value="${nextSunday()}">
@@ -3994,7 +4023,7 @@ VIEWS.playlists = () => {
   app.innerHTML = `<header class="top root"><h1>Playlists<small>Voor diensten en optredens</small></h1><button class="icon" id="fab" title="Nieuwe playlist" aria-label="Nieuwe playlist">${ico('plus')}</button></header><div class="list" id="plList" style="padding-top:12px"></div>`;
   const swipe = swipeList($('#plList'), el => deletePlaylistAsk(el.dataset.pl), () => setTimeout(draw, 220));
   const draw = () => { swipe.reset(); $('#plList').innerHTML = playlistsHtml() + (S.playlists.length ? '<p class="muted" style="font-size:13px;text-align:center;margin:16px 0 0">Veeg een playlist naar links om hem te verwijderen.</p>' : ''); };
-  $('#fab').onclick = newPlaylistDialog;
+  $('#fab').onclick = playlistMenu;
   draw();
 };
 /* ---------- Playlist delen: WhatsApp, e-mail, kopiëren, of met bladmuziek ---------- */
@@ -4276,7 +4305,10 @@ const MANUAL = [
     <li>☝️ bepaalt of je vinger <i>tekent</i> of <i>scrollt</i>.</li>
     <li>Wat je schrijft, hoort bij die weergave: wat je op de PDF schrijft, zie je niet in de tekst, en andersom.</li></ul>`],
   ['📋', 'Playlists', `<ul>
-    <li>Ga naar <b>Playlists</b> en tik op <b>＋</b>. Geef de playlist een naam en een datum.</li>
+    <li>Ga naar <b>Playlists</b> en tik op <b>＋</b>. Kies daar hoe je begint:</li>
+    <li><b>Uit een PDF of Word-bestand:</b> kies een bestand dat je hebt opgeslagen. Is het een liturgie? Dan zoekt de app de liederen erin op en vink je aan wat erin komt. Kies je bestanden met liederen, dan komen ze samen in de nieuwe playlist.</li>
+    <li><b>Uit een document in Liedboek:</b> voor een liturgie die al bij <b>Muzikale afspraken</b> staat. Deze keuze zie je alleen als daar iets in staat.</li>
+    <li><b>Lege playlist:</b> geef hem een naam en een datum, en kies daarna zelf de liederen.</li>
     <li>Voeg liederen toe met <b>＋ Liederen</b>, en losse tekst met <b>＋ Notitie</b>.</li>
     <li><b>Direct bij het toevoegen:</b> krijg je een PDF of Word-bestand met een lied? Kies bij <b>Ook in een playlist?</b> meteen de playlist. In een bestaande playlist komt het lied achteraan. Stond het lied al in Liedboek? Dan komt het niet dubbel in je bibliotheek, maar wel in de playlist.</li>
     <li>Knip je een PDF op in losse liederen? Dan maak je de playlist in het scherm <b>Opknippen</b>: vink daar <b>Ook als playlist opslaan</b> aan.</li>
