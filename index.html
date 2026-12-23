@@ -2886,9 +2886,186 @@ function netFailed(u, name, label, why, save) {
   $('#netTab', m).onclick = () => { save(); setTimeout(() => { if (m.isConnected && m.id === 'modalBg') netSteps(u, label, 'self', true); }, 0); };
   $('#netBack', m).onclick = () => netDialog(u.href, name);
 }
+/* =========================================================
+   Google Drive: zelf door je mappen bladeren in Liedboek
+   De bestandskiezer van een iPhone of iPad blijft bij Drive soms draaien en kan geen Drive-mappen kiezen. Hiermee is die niet nodig.
+   Inloggen gebeurt op de site van Google zelf. Liedboek krijgt alleen een sleutel om te lezen: die werkt een uur, en gaat nooit in een backup.
+   ========================================================= */
+// Client-ID uit Google Cloud (mag openbaar zijn, het is geen wachtwoord). Leeg = de Drive-knoppen zijn verborgen.
+const DRIVE_CLIENT = '';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly', DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
+const DRIVE_KEY = 'liedboek-drive', DRIVE_LOGIN = 'liedboek-drive-login';
+const G_FOLDER = 'application/vnd.google-apps.folder', G_LINK = 'application/vnd.google-apps.shortcut', G_DOC = 'application/vnd.google-apps.document';
+const DRIVE_ROOTS = { root: 'Mijn Drive', shared: 'Gedeeld met mij' };
+function driveToken() { try { const t = JSON.parse(sessionStorage.getItem(DRIVE_KEY)); return t && t.end > Date.now() + 60000 ? t.key : ''; } catch { return ''; } }
+function driveForget() { try { sessionStorage.removeItem(DRIVE_KEY); } catch { } }
+function driveLogin(pickAccount = false) {
+  if (navigator.onLine === false) return toast('Je hebt nu geen internet', 3500);
+  const state = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  try { localStorage.setItem(DRIVE_LOGIN, JSON.stringify({ state, at: Date.now(), map: currentFolder() || '' })); } catch (e) { console.warn(e); return toast('Inloggen lukt niet: de opslag is vol of geblokkeerd', 4000); }
+  const q = new URLSearchParams({ client_id: DRIVE_CLIENT, redirect_uri: location.origin + location.pathname.replace(/index\.html$/, ''), response_type: 'token', scope: DRIVE_SCOPE, state });
+  if (pickAccount) q.set('prompt', 'select_account');
+  flushPending(); location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + q);
+}
+// Terug van Google: de sleutel staat achter de # in het adres. Meteen eruit halen, en alleen aannemen als Liedboek er zelf om vroeg.
+function driveReturn() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (!q.has('state') || !(q.has('access_token') || q.has('error'))) return null;
+  history.replaceState(null, '', '#/songs');
+  let w = null; try { w = JSON.parse(localStorage.getItem(DRIVE_LOGIN)); localStorage.removeItem(DRIVE_LOGIN); } catch { }
+  if (!w || w.state !== q.get('state') || !(Date.now() - w.at < 36e5)) return () => toast('Inloggen bij Google is verlopen. Probeer het opnieuw.', 4000);
+  if (MAPS.includes(w.map)) ui.filter = w.map;
+  if (q.has('error')) return () => toast(q.get('error') === 'access_denied' ? 'Je hebt Liedboek geen toegang gegeven tot Google Drive' : 'Inloggen bij Google is niet gelukt', 4500);
+  if (!(q.get('scope') || '').split(' ').includes(DRIVE_SCOPE)) return () => toast('Liedboek mag je Drive nog niet lezen. Log opnieuw in en zet het vinkje bij Google Drive aan.', 6000);
+  try { sessionStorage.setItem(DRIVE_KEY, JSON.stringify({ key: q.get('access_token'), end: Date.now() + (+q.get('expires_in') || 3600) * 1000 })); } catch (e) { console.warn(e); }
+  return driveOpen;
+}
+// Een vraag aan Google. Stopt na 30 seconden zonder antwoord; is het even te druk, dan nog twee keer proberen.
+async function driveGet(url, job) {
+  for (let n = 0; ; n++) {
+    const key = driveToken(); if (!key) throw Object.assign(new Error('opnieuw inloggen'), { login: true });
+    const ac = new AbortController();
+    let res; try { res = await guard(fetch(url, { headers: { Authorization: 'Bearer ' + key }, referrerPolicy: 'no-referrer', signal: ac.signal }), 30, job); }
+    catch (e) { ac.abort(); throw e; }
+    if (res.ok) return res;
+    if (res.status === 401) { driveForget(); throw Object.assign(new Error('opnieuw inloggen'), { login: true }); }
+    const why = await res.text().catch(() => '');
+    if (n < 2 && (res.status === 429 || res.status >= 500 || /rateLimitExceeded/i.test(why))) { await new Promise(r => setTimeout(r, 1000 * 2 ** n)); continue; }
+    console.warn(why); throw new Error('Google Drive gaf een fout (' + res.status + ')');
+  }
+}
+async function driveList(where, job) {
+  const out = []; let page = '';
+  do {
+    const q = new URLSearchParams({ q: where + ' and trashed=false', pageSize: '1000', orderBy: 'folder,name_natural', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', fields: 'nextPageToken,files(id,name,mimeType,size,shortcutDetails(targetId,targetMimeType))' });
+    if (page) q.set('pageToken', page);
+    const r = await (await driveGet(DRIVE_API + '?' + q, job)).json();
+    for (const f of r.files || []) {
+      const link = f.mimeType === G_LINK, x = { id: link ? f.shortcutDetails?.targetId : f.id, name: str(f.name), type: str(link ? f.shortcutDetails?.targetMimeType : f.mimeType), size: +f.size || 0 };
+      if (!x.id) continue;
+      if (x.type === G_DOC) { x.doc = true; x.type = WORD_TYPE; if (!/\.docx$/i.test(x.name)) x.name += '.docx'; } // een Google-document komt binnen als Word
+      x.folder = x.type === G_FOLDER;
+      if (x.folder || fileKind(x) !== 'other') out.push(x);
+    }
+    page = r.nextPageToken || '';
+  } while (page);
+  return out;
+}
+const driveIn = id => id === 'shared' ? 'sharedWithMe=true' : `'${id}' in parents`;
+const driveQuote = s => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+function driveOpen() {
+  if (!driveToken()) {
+    const m = modal(`<h2>Google Drive</h2><p style="margin-top:0">Log één keer in bij Google. Daarna blader je hier door je mappen en kies je liederen, of een hele map tegelijk.</p>
+      <p class="muted" style="font-size:13px">Inloggen doe je op de site van Google: Liedboek ziet je wachtwoord niet. Liedboek kan alleen lezen, dus niets wijzigen of weggooien in je Drive.</p>
+      <div class="actions"><button class="btn sec" data-close>Annuleren</button><button class="btn" id="dvLogin">Inloggen bij Google</button></div>`);
+    $('#dvLogin', m).onclick = () => driveLogin(); return;
+  }
+  const sel = new Map(), path = [{ id: 'root', name: DRIVE_ROOTS.root }]; let rows = [], turn = 0;
+  const m = modal(`<h2>Google Drive</h2>
+    <div class="rchips" id="dvRoots">${Object.entries(DRIVE_ROOTS).map(([k, t]) => `<button class="chip" data-root="${k}">${t}</button>`).join('')}</div>
+    <input type="search" id="dvQ" placeholder="Zoek in heel je Drive" aria-label="Zoek in heel je Drive" autocomplete="off" style="margin:10px 0">
+    <div id="dvPath" style="display:flex;align-items:center;gap:6px;min-height:44px"></div>
+    <div id="dvList" class="alist" aria-live="polite"></div>
+    <button class="linklike muted" id="dvOut" style="border:0;background:none;padding:10px 0;font-size:13px;text-decoration:underline">Ander Google-account</button>
+    <div class="actions" style="position:sticky;bottom:0;background:var(--card);padding:10px 0"><button class="btn sec" data-close>Sluiten</button><button class="btn" id="dvGo" disabled>Toevoegen</button></div>`);
+  const job = { stop: false }; m._gone = () => { job.stop = true; };
+  const box = $('#dvList', m), q = $('#dvQ', m);
+  const count = () => { const b = $('#dvGo', m); b.disabled = !sel.size; b.textContent = sel.size ? `Toevoegen (${sel.size})` : 'Toevoegen'; };
+  const fail = e => {
+    if (job.stop) return; if (e.login) return driveOpen();
+    console.warn(e); box.innerHTML = `<p style="margin:0">Google Drive reageert niet goed. Heb je internet?</p><button class="btn sec" id="dvAgain">Opnieuw proberen</button>`; $('#dvAgain', m).onclick = show;
+  };
+  const head = () => {
+    const here = path[path.length - 1], files = rows.filter(f => !f.folder), all = files.length && files.every(f => sel.has(f.id)), find = q.value.trim();
+    $$('[data-root]', m).forEach(b => b.classList.toggle('on', !find && b.dataset.root === path[0].id));
+    $('#dvPath', m).innerHTML = `${!find && path.length > 1 ? `<button class="icon plain" id="dvUp" aria-label="Map omhoog">${ico('back')}</button>` : ''}<b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${find ? 'Gevonden' : esc(here.name)}</b>
+      ${files.length ? `<button class="chip" id="dvAll">${all ? 'Niets' : 'Alles'} kiezen</button>` : ''}`;
+    if ($('#dvUp', m)) $('#dvUp', m).onclick = () => { path.pop(); show(); };
+    if ($('#dvAll', m)) $('#dvAll', m).onclick = () => { files.forEach(f => all ? sel.delete(f.id) : sel.set(f.id, { ...f, dir: find || path.length < 2 ? [] : [here.name] })); draw(); };
+  };
+  const draw = () => {
+    head(); count(); const find = q.value.trim(), here = path[path.length - 1];
+    box.innerHTML = (!find && path.length > 1 && rows.length ? `<button class="btn sec block" id="dvWhole" style="margin:0">🗂 Hele map toevoegen<br><small style="font-weight:400">Ook alles uit submappen</small></button>` : '')
+      + (rows.map((f, i) => f.folder
+        ? `<button class="row" data-dir="${i}"><span aria-hidden="true">📁</span><span class="main"><span class="t" style="display:block">${esc(f.name)}</span></span>${ico('next', 18)}</button>`
+        : `<label class="pick" style="margin:0"><input type="checkbox" data-file="${i}" ${sel.has(f.id) ? 'checked' : ''}><span style="min-width:0;overflow-wrap:anywhere">${esc(f.name)}</span></label>`).join('')
+        || `<p class="muted" style="margin:0">${find ? 'Niets gevonden.' : 'Hier staan geen mappen of liederen.'}</p>`);
+    $$('[data-dir]', m).forEach(b => b.onclick = () => { const f = rows[+b.dataset.dir]; q.value = ''; path.push({ id: f.id, name: f.name }); show(); });
+    $$('[data-file]', m).forEach(c => c.onchange = () => { const f = rows[+c.dataset.file]; if (c.checked) sel.set(f.id, { ...f, dir: find || path.length < 2 ? [] : [here.name] }); else sel.delete(f.id); head(); count(); });
+    if ($('#dvWhole', m)) $('#dvWhole', m).onclick = () => { m._gone = null; driveFolder(here); };
+  };
+  async function show() {
+    const me = ++turn, find = q.value.trim(); rows = []; head();
+    box.innerHTML = '<div class="progbar"><i class="busy"></i></div>';
+    try {
+      const r = await driveList(find ? `name contains '${driveQuote(find)}'` : driveIn(path[path.length - 1].id), job);
+      if (me !== turn || job.stop) return; rows = r; draw(); m.firstChild.scrollTop = 0;
+    } catch (e) { if (me === turn) fail(e); }
+  }
+  $$('[data-root]', m).forEach(b => b.onclick = () => { q.value = ''; path.splice(0, path.length, { id: b.dataset.root, name: DRIVE_ROOTS[b.dataset.root] }); show(); });
+  let wait; q.oninput = () => { clearTimeout(wait); wait = setTimeout(show, 400); };
+  $('#dvOut', m).onclick = () => { driveForget(); driveLogin(true); };
+  $('#dvGo', m).onclick = () => { m._gone = null; driveFetch([...sel.values()]); };
+  show();
+}
+// Alles uit een map, ook uit submappen
+async function driveFolder(top) {
+  const job = { stop: false }, setProg = driveProg('Map lezen…', job), files = new Map(), seen = new Set([top.id]), queue = [{ ...top, depth: 0 }];
+  try {
+    while (queue.length) {
+      const d = queue.shift();
+      for (const f of await driveList(driveIn(d.id), job)) {
+        if (!f.folder) files.set(f.id, { ...f, dir: [d.name] });
+        else if (d.depth < 8 && !seen.has(f.id)) { seen.add(f.id); queue.push({ ...f, depth: d.depth + 1 }); }
+      }
+      setProg(`${files.size} bestanden gevonden…`);
+    }
+  } catch (e) { return driveStopped(e, 'Deze map kon niet gelezen worden. Probeer het opnieuw.'); }
+  if (!files.size) { closeModal(); return toast('Er staan geen liederen in deze map', 3500); }
+  driveFetch([...files.values()]);
+}
+function driveProg(title, job) {
+  const setProg = progModal(title), m = $('#modalBg');
+  $('.modal', m).insertAdjacentHTML('beforeend', '<div class="actions"><button class="btn sec" id="dvStop">Stoppen</button></div>');
+  $('#dvStop', m).onclick = e => { job.stop = true; e.target.disabled = true; }; return setProg;
+}
+function driveStopped(e, msg) {
+  if (e.login) { driveOpen(); return toast('Log opnieuw in bij Google', 3500); }
+  closeModal(); if (!e.stopped) { console.warn(e); toast(msg, 4000); }
+}
+// De gekozen bestanden ophalen en daarna het gewone scherm 'Liederen toevoegen' openen
+async function driveFetch(list) {
+  const job = { stop: false }, setProg = driveProg('Ophalen uit Google Drive…', job), got = [], bad = []; let next = 0, n = 0, stop = null;
+  keepAwake();
+  await Promise.all([1, 2, 3, 4].map(async () => {
+    while (next < list.length && !stop) {
+      const i = next++, f = list[i];
+      try {
+        const base = DRIVE_API + '/' + encodeURIComponent(f.id);
+        const res = await driveGet(f.doc ? `${base}/export?mimeType=${encodeURIComponent(WORD_TYPE)}` : `${base}?alt=media&supportsAllDrives=true`, job);
+        const rd = res.body.getReader(), parts = []; let size = 0;
+        try {
+          for (;;) {
+            const { done, value } = await guard(rd.read(), WAITS.data, job); if (done) break;
+            parts.push(value); size += value.length; if (f.size > 5e6) setProg(`${f.name} (${Math.round(size / 1e6)} van ${Math.round(f.size / 1e6)} MB)`);
+          }
+        } catch (e) { rd.cancel().catch(() => { }); throw e; }
+        const file = new File(parts, f.name, { type: f.type }); file._dir = f.dir || []; got[i] = file;
+      } catch (e) { if (e.stopped || e.login) { stop = e; break; } console.warn(e); bad.push(f.name); }
+      setProg(`${++n} van ${list.length}`, n / list.length);
+    }
+  }));
+  letSleep();
+  if (stop) return driveStopped(stop);
+  const files = got.filter(Boolean);
+  if (!files.length) { closeModal(); return toast('Ophalen uit Google Drive is niet gelukt. Probeer het opnieuw.', 4000); }
+  if (bad.length) toast(`${bad.length} van ${list.length} niet binnengekomen: ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? '…' : ''}`, 6000);
+  closeModal(); importDialog(files);
+}
 function addMenu() {
   const here = currentFolder(), afs = here === 'afspraken';
   const m = modal(`<h2>${here ? 'Toevoegen aan ' + BANKS[here] : 'Lied toevoegen'}</h2>
+    ${DRIVE_CLIENT ? '<button class="btn sec block" data-a="drive">☁️ Uit Google Drive<br><small style="font-weight:400">Blader door je Drive: losse liederen of een hele map</small></button>' : ''}
     <button class="btn sec block" data-a="files">📂 Bestanden kiezen<br><small style="font-weight:400">PDF, Word, foto, ChordPro, zip of OnSong-backup – van je tablet, Google Drive of een USB-stick</small></button>
     <button class="btn sec block" data-a="folder">🗂 Hele map kiezen<br><small style="font-weight:400">Alle muziek uit een map op je tablet of USB-stick, ook uit submappen. Map in Google Drive? Kies dan Bestanden kiezen en in de map ⋮ → Alles selecteren.</small></button>
     <button class="btn sec block" data-a="net">🌐 Van een internetadres<br><small style="font-weight:400">Bijv. Strato of een andere server</small></button>
@@ -2898,7 +3075,7 @@ function addMenu() {
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
   $$('[data-a]', m).forEach(b => b.onclick = () => {
     const a = b.dataset.a; closeModal();
-    if (a === 'new') go('#/edit/new' + (here ? '/' + here : '')); else if (a === 'paste') pasteDialog(); else if (a === 'folder') pickFolder(); else if (a === 'net') netDialog(); else pickAndImport();
+    if (a === 'new') go('#/edit/new' + (here ? '/' + here : '')); else if (a === 'paste') pasteDialog(); else if (a === 'drive') driveOpen(); else if (a === 'folder') pickFolder(); else if (a === 'net') netDialog(); else pickAndImport();
   });
 }
 
@@ -4158,6 +4335,7 @@ const MANUAL = [
   ['📲', INSTALL[DEVICE][0], installList()],
   ['➕', 'Liederen toevoegen', `<ul>
     <li>Tik bij <b>Liederen</b> op <b>＋</b>, of ga naar <b>Meer → Liederen toevoegen</b>.</li>
+    ${DRIVE_CLIENT ? '<li><b>Uit Google Drive:</b> log in bij Google, blader door je mappen en vink liederen aan. Of open een map en tik op <b>Hele map toevoegen</b>. Na een uur vraagt Google soms opnieuw om in te loggen.</li>' : ''}
     <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip. Uit Google Drive: tik op <b>☰ → Google Drive</b>.</li>
     <li><b>Komt een bestand uit Google Drive niet binnen?</b> Na een minuut zonder voortgang slaat de app het over. Tik dan op <b>Andere manier</b> en kies het opnieuw. Of tik in de Drive-app bij het bestand op <b>⋮ → Downloaden</b> en kies het uit <b>Downloads</b>. Met <b>Stoppen</b> breek je het toevoegen af; wat er al in staat, blijft staan.</li>
     <li><b>Een hele map uit Drive:</b> open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.</li>
@@ -5270,6 +5448,7 @@ VIEWS.more = async () => {
       ${DEVICE !== 'android' ? `<div class="muted" style="font-size:13px;line-height:1.45">${installList('margin:0;padding-left:20px')}</div>` : `<p class="muted" style="font-size:13px;margin-bottom:0"><b>Chrome:</b> menu ⋮ → <i>App installeren</i> of <i>Toevoegen aan startscherm</i>.<br><b>Internet:</b> menu ☰ → <i>Pagina toevoegen aan</i> → <i>Startscherm</i>.</p>`}`}
     </div>
     <div class="card"><h3>➕ Liederen toevoegen</h3>
+      ${DRIVE_CLIENT ? '<button class="btn sec block" id="iDrive">☁️ Uit Google Drive<br><small style="font-weight:400">Blader door je Drive: losse liederen of een hele map</small></button>' : ''}
       <button class="btn block" id="iFiles">📂 Bestanden kiezen (PDF, Word, foto, ChordPro, zip)</button>
       <button class="btn sec block" id="iFolder">🗂 Hele map kiezen (alle muziek uit een map)</button>
       <button class="btn sec block" id="iNet">🌐 Van een internetadres (bijv. Strato of een andere server)</button>
@@ -5322,7 +5501,7 @@ VIEWS.more = async () => {
     <p class="muted" id="disclaimer" style="font-size:13px;line-height:1.45;text-align:center;margin:24px 12px 32px">Gebruik van deze app is op eigen risico. De maker is niet aansprakelijk voor schade of voor gebruik van bladmuziek zonder de juiste rechten. Je bent zelf verantwoordelijk voor legaal gebruik van bladmuziek.</p>
   </div>`;
   if ($('#getHint')) { $('#hintGo').onclick = pickBackup; $('#hintNo').onclick = () => { localStorage.setItem('liedboek-ophalen', 'meer-nee'); $('#getHint').remove(); }; }
-  $('#iFiles').onclick = pickAndImport; $('#iFolder').onclick = pickFolder; $('#iNet').onclick = () => netDialog(); $('#iPaste').onclick = () => pasteDialog();
+  if ($('#iDrive')) $('#iDrive').onclick = driveOpen; $('#iFiles').onclick = pickAndImport; $('#iFolder').onclick = pickFolder; $('#iNet').onclick = () => netDialog(); $('#iPaste').onclick = () => pasteDialog();
   $('#metro').onclick = () => Metro.open(null);
   const ib = $('#install'); if (ib) ib.onclick = async () => { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome === 'accepted') toast('Geïnstalleerd ✔'); VIEWS.more(); };
   $('#sTheme').value = st.theme; $('#sAcc').value = st.accidentals; $('#sFinger').value = st.finger;
@@ -5410,7 +5589,8 @@ function setupDrop() {
   setupDrop();
   // Bestanden die via "Openen met" binnenkomen (Chrome op computer)
   if ('launchQueue' in window) launchQueue.setConsumer(async p => { if (!p.files?.length) return; importDialog(await Promise.all(p.files.map(h => h.getFile()))); });
-  route(); netReturn();
+  const fromDrive = driveReturn(); // vóór route(): anders ziet die de sleutel van Google aan voor een scherm
+  route(); if (fromDrive) fromDrive(); else netReturn();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
 })();
 </script>
