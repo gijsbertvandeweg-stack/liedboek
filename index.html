@@ -198,7 +198,7 @@ body.full nav.tabs{display:none}
 @keyframes toastOut{to{opacity:0;transform:translate(-50%,6px) scale(.98)}}
 /* lied bekijken: de knoppenbalk */
 body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(12px,calc((100% - 1000px)/2))}
-.vbar{padding:8px max(12px,calc((100% - 1000px)/2));border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:env(safe-area-inset-top);z-index:4}
+.vbar{padding:8px 12px 8px max(12px,calc((100% - 1000px)/2));border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:env(safe-area-inset-top);z-index:4}
 .vbar .grp{display:flex;align-items:center;gap:2px;background:var(--bg);border-radius:11px;padding:3px;flex:none}
 .vbar .grp button{border:0;background:transparent;min-width:36px;height:34px;border-radius:8px;font-size:16px;font-weight:700;padding:0 8px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:background-color .15s,color .15s,transform .15s}
 .vbar .grp button svg.ico{width:21px;height:21px;vertical-align:0}
@@ -214,7 +214,7 @@ body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(
 .vbar .grp.capo-on select option{color:var(--ink);background:var(--card)}
 .vbar select{width:auto;min-height:0;padding:6px 28px 6px 10px;border:0;border-radius:8px;font-size:15px;font-weight:700;background-color:transparent;background-position:right 7px center}
 .vrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.vbar .dbar{margin-top:8px}
+.vbar .dbar{margin-top:8px;max-width:1000px}
 /* Makkelijker raken met een vinger: 44 px hoog, zonder dat je er iets van ziet */
 .vbar button{position:relative}
 .vbar button::before{content:'';position:absolute;left:0;right:0;top:50%;height:44px;margin-top:-22px}
