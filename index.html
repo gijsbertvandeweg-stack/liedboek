@@ -614,7 +614,7 @@ async function readBytes(file, job, onProg) {
 const PICK_KEY = 'liedboek-kiezer'; // 'gewoon' = op dit apparaat werkt de andere bestandskiezer beter
 const plainPicker = () => { try { return localStorage.getItem(PICK_KEY) === 'gewoon'; } catch { return false; } };
 // Zo kom je in de bestandskiezer van dit apparaat bij Google Drive, OneDrive en je eigen bestanden
-const PICK_FROM = 'Google Drive, OneDrive of ' + ({ iphone: 'je iPhone', ipad: 'je iPad', android: 'dit apparaat', windows: 'de Verkenner', mac: 'de Finder' }[DEVICE] || 'je computer');
+const PICK_FROM = 'Google Drive, OneDrive of ' + ({ iphone: 'je telefoon', ipad: 'je iPad', android: 'dit apparaat', windows: 'de Verkenner', mac: 'de Finder' }[DEVICE] || 'je computer');
 const PICK_HOW = APPLE_TOUCH ? 'Tik op <b>Kies bestand</b> en dan op <b>Blader</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
   : ANDROID ? 'Tik op <b>☰</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
   : 'Staan de apps van Google Drive of OneDrive op je computer? Dan vind je die links in het venster.';
@@ -4155,7 +4155,7 @@ const INSTALL = {
   windows: ['Op je computer zetten', [PC_BROWSER, 'Daarna start je Liedboek vanuit het startmenu, zonder adresbalk.']],
   computer: ['Op je computer zetten', [PC_BROWSER, 'Daarna start je Liedboek als losse app, zonder adresbalk.']],
 };
-INSTALL.ipad = INSTALL.iphone = [`Op je ${DEVICE === 'iphone' ? 'iPhone' : 'iPad'} zetten`, ['Open Liedboek in <b>Safari</b>.', 'Tik op de <b>deelknop</b> (vierkantje met pijl omhoog) en dan op <b>Zet op beginscherm</b>. Zie je dat niet? Tik eerst op <i>Toon meer</i>.', SAFARI_FIRST, 'Daarna start je Liedboek vanaf je beginscherm, zonder adresbalk.']];
+INSTALL.ipad = INSTALL.iphone = [`Op je ${DEVICE === 'iphone' ? 'telefoon' : 'iPad'} zetten`, ['Open Liedboek in <b>Safari</b>.', 'Tik op de <b>deelknop</b> (vierkantje met pijl omhoog) en dan op <b>Zet op beginscherm</b>. Zie je dat niet? Tik eerst op <i>Toon meer</i>.', SAFARI_FIRST, 'Daarna start je Liedboek vanaf je beginscherm, zonder adresbalk.']];
 const installList = (style = '') => `<ul style="${style}">${INSTALL[DEVICE][1].map(x => `<li>${x}</li>`).join('')}</ul>`;
 const BACKUP_AT = APPLE_TOUCH ? 'in de app <b>Bestanden</b>, meestal bij <b>Downloads</b>. Vraagt je apparaat waar hij heen moet? Kies <b>Bewaar in Bestanden</b>' : 'in je <b>Downloads</b>';
 const MANUAL = [
