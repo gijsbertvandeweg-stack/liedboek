@@ -4016,7 +4016,6 @@ VIEWS.playlist = id => {
   <div class="wrap">
     <div class="grid2"><div><label class="f">Naam</label><input type="text" id="pn" value="${esc(pl.name)}"></div><div><label class="f">Datum</label><input type="date" id="pd" value="${esc(pl.date)}"></div></div>
     <div style="margin:14px 0 8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec" id="addS">＋ Liederen</button><button class="btn sec" id="addN">＋ Notitie</button><button class="btn sec" id="addA">🎵 Afspraken inlezen</button></div>
-    <div id="afsInfo"></div>
     <div id="items"></div>
     <label class="f">Algemene aantekeningen bij deze dienst</label><textarea id="pnotes" placeholder="Bijv. thema, wie speelt wat, opstelling…">${esc(pl.notes)}</textarea>
     <div class="row-actions"><button class="btn sec" id="dup">Kopie maken</button><button class="btn danger" id="del">Playlist verwijderen</button></div>
@@ -4047,8 +4046,6 @@ VIEWS.playlist = id => {
     });
     $$('[data-edit]').forEach(b => b.onclick = () => noteItemDialog(+b.dataset.edit));
     $$('[data-afs]').forEach(b => b.onclick = () => afspraakDialog(pl, +b.dataset.afs, draw));
-    const d = pl.afsDoc && songById(pl.afsDoc.id);
-    $('#afsInfo').innerHTML = d ? `<p class="pmsg" style="margin:0 0 10px">🎵 Afspraken uit <a href="#/song/${d.id}" style="color:var(--accent)">${esc(d.title)}</a> · ingelezen ${esc(new Date(pl.afsDoc.at).toLocaleString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}. Nieuwe versie na de oefenavond? Tik op <b>🎵 Afspraken inlezen</b>.</p>` : '';
   };
   sortList($('#items'), async (from, to) => { pl.items.splice(to, 0, ...pl.items.splice(from, 1)); await savePlaylist(pl); }, draw);
   const noteItemDialog = idx => {
