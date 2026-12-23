@@ -324,6 +324,25 @@ html.music .mx.los{display:grid;place-items:center;position:fixed;right:calc(12p
 .nthumb{width:44px;height:44px;border-radius:10px;flex:none;background:var(--brand-soft) center/cover no-repeat;color:var(--brand);font:800 13px/1 var(--head);display:flex;align-items:center;justify-content:center}
 .row.nfile{gap:6px}
 .notefile-text{white-space:pre-wrap;font-family:var(--blad);font-size:var(--font);line-height:1.45}
+/* gitaarhals */
+.halsbox{overflow-x:auto;-webkit-overflow-scrolling:touch;--p:16px;padding:0 var(--p) 8px}
+.hals{--c:max(35px,calc((100vw - 34px)/23));display:grid;grid-template-columns:repeat(23,var(--c));width:max-content;margin:0 auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.hals>*{position:relative;height:50px;display:flex;align-items:center;justify-content:center;border:0;padding:0;background:none;touch-action:manipulation}
+.hals .fn{height:30px;font-size:13px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+.hals .fn.m{color:var(--ink)}
+.hals .nt{border-right:2px solid var(--line2);cursor:pointer}
+.hals .nt.m{background:var(--brand-soft)}
+.hals .nt.z{position:sticky;left:calc(var(--p)*-1);z-index:2;background:var(--card);border-right:5px solid var(--ink)}
+.hals .fn.z{position:sticky;left:calc(var(--p)*-1);z-index:2;background:var(--card);border-radius:12px 0 0}
+.hals .nt.l{border-right:0}
+.hals .nt::before{content:'';position:absolute;left:0;right:0;top:50%;height:var(--s);margin-top:calc(var(--s)/-2);background:var(--line2)}
+.hals .nt b{position:relative;width:31px;height:31px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 14px/1 var(--body);background:var(--brand);color:var(--brand-ink)}
+.hals .nt.x b{background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line2);font-size:13px}
+.hals.kies .nt b{opacity:.28}
+.hals.kies .nt.on b{opacity:1;background:var(--mark);color:var(--mark-ink);box-shadow:none}
+@media(max-width:900px){.halsbox{--p:4px}.hals{--c:calc((100vw - 11px)/23)}.hals .nt b{width:28px;height:28px;font-size:13px}.hals .nt.x b{font-size:12px}}
+@media(max-width:719px){.hals{--c:38px}.hals .nt b{width:31px;height:31px}}
+.hals .nt:focus-visible{outline:3px solid var(--mark);outline-offset:-3px}
 /* handleiding */
 .manual details.card{padding:0;overflow:hidden;margin-bottom:8px}
 summary.muted{padding:11px 0}
@@ -525,6 +544,7 @@ svg.pk{display:block;width:100%;height:auto;max-height:120px}
    ========================================================= */
 const $ = (s, r = document) => r.querySelector(s);
 // Metronoom-icoon: piramidevormige kast met slinger en gewichtje
+const HALS_ICON = '<svg class="ico" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="1.5"/><path d="M8.5 6v12M15 6v12M2.5 10h19M2.5 14h19"/><circle cx="11.8" cy="10" r="1.7" fill="currentColor"/><circle cx="18.2" cy="14" r="1.7" fill="currentColor"/></svg>';
 const METRO_ICON = '<svg class="ico" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3h4a1 1 0 0 1 1 .8L18.8 20a.8.8 0 0 1-.8 1H6a.8.8 0 0 1-.8-1L9 3.8A1 1 0 0 1 10 3z"/><path d="M7 16.5h10"/><path d="M12 16.5 16.2 7"/><circle cx="15" cy="9.8" r="1.3" fill="currentColor"/></svg>';
 // Eigen lijn-iconen in de stijl van Apple (geen emoji in de knoppen)
 const ICONS = {
@@ -3172,7 +3192,7 @@ function route() {
   const fn = VIEWS[view] || VIEWS.songs;
   document.body.classList.toggle('full', ['song', 'play', 'edit', 'split'].includes(view));
   if (view !== 'song' && view !== 'play') setMusic(false);
-  const tab = { playlist: 'playlists', note: 'notes', notefile: 'notes', handleiding: 'notes', chords: 'more', inbox: 'songs', split: 'songs', dubbel: 'more' }[view] || view;
+  const tab = { playlist: 'playlists', note: 'notes', notefile: 'notes', handleiding: 'notes', chords: 'more', hals: 'more', inbox: 'songs', split: 'songs', dubbel: 'more' }[view] || view;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
   window.scrollTo(0, 0);
   let a; try { a = args.map(decodeURIComponent); } catch { a = args; }
@@ -4331,10 +4351,11 @@ const MANUAL = [
     <li>Met <b>Document of foto toevoegen</b> voeg je een PDF, Word-bestand of foto toe. Op je tablet of telefoon kun je ook meteen een foto maken. Tik op een bijlage om hem te openen.</li>
     <li>Koppel een notitie aan een playlist met <b>Hoort bij playlist</b>.</li>
     <li>Alles wordt vanzelf bewaard.</li></ul>`],
-  ['🎸', 'Akkoordenboek (gitaar en piano) en metronoom', `<ul>
+  ['🎸', 'Akkoordenboek, gitaarhals en metronoom', `<ul>
     <li><b>Akkoordenboek:</b> bij Liederen bovenin, bij Meer, of in een lied in de knoppenbalk. Typ een akkoord (bijv. <i>Am7</i> of <i>D/F#</i>), of kies een <b>grondtoon</b>, <b>soort</b> en eventueel een <b>basnoot</b>. Met <b>Luister</b> hoor je hoe het klinkt.</li>
     <li><b>Gitaar of piano:</b> kies bovenin het akkoordenboek. Voor gitaar zie je 6 grepen op de hals. Voor piano zie je de toetsen: de rechterhand in grondligging en omkeringen (blauw) en de basnoot voor de linkerhand (rood). Het icoontje in de knoppenbalk past zich aan.</li>
     <li>Tik je in een lied op een akkoord, dan zie je het meteen voor jouw instrument.</li>
+    <li><b>Gitaarhals:</b> bij <b>Meer → Gereedschap</b>. Je ziet alle noten op de hals, tot en met fret 22. Tik op een noot om hem te horen en te zien waar hij nog meer zit. Met <b>Alle noten</b> zie je alles weer. Bovenin kies je kruizen (♯) of mollen (♭).</li>
     <li><b>Metronoom:</b> bij Liederen bovenin, bij Meer, of in een lied. Stel het tempo in met − en +, of tik mee met <b>Tik mee</b>.</li>
     <li>Met <b>Bewaar bij lied</b> onthoudt het lied het tempo. Je ziet het daarna ook in de liederenlijst.</li></ul>`],
   ['🦶', 'Bladerpedaal (Bluetooth)', `<ul>
@@ -4534,6 +4555,35 @@ async function chordBookDialog(songText = '') {
   if (q && !list.length) q.focus(); // geen akkoorden in het lied: meteen typen
 }
 
+/* ---------- Gitaarhals: alle noten op de hals ---------- */
+const HALS_FRETS = 22, HALS_OPEN = [64, 59, 55, 50, 45, 40], HALS_DOTS = [3, 5, 7, 9, 12, 15, 17, 19, 21]; // dunne E bovenaan, zoals in tabs
+VIEWS.hals = () => {
+  let pick = -1;
+  const nm = pc => (S.settings.halsMol ? FLAT : SHARP)[pc].replace('#', '♯').replace('b', '♭');
+  app.innerHTML = `<header class="top"><a class="icon plain" href="#/more" aria-label="Terug">${ico('back')}</a><h1>Gitaarhals<small>Alle noten, fret 0 tot en met ${HALS_FRETS}</small></h1></header>
+    <div class="wrap" style="padding-bottom:12px"><div class="seg" id="hSoort"><button data-mol="">♯ Kruizen</button><button data-mol="1">♭ Mollen</button></div>
+      <div class="chips" id="hNoten"></div></div>
+    <div class="halsbox"><div class="hals" id="hals"></div></div>
+    <div class="wrap" style="padding-top:8px"><p class="muted" style="font-size:14px;margin:0">Bovenaan de dunne E-snaar, onderaan de dikke E-snaar. Links staat de losse snaar. Tik op een noot om hem te horen en te zien waar hij nog meer zit.</p></div>`;
+  const draw = () => {
+    $$('#hSoort button').forEach(b => b.classList.toggle('on', !!b.dataset.mol === !!S.settings.halsMol));
+    $('#hNoten').innerHTML = `<button class="chip ${pick < 0 ? 'on' : ''}" data-pc="-1">Alle noten</button>` + SHARP.map((_, pc) => `<button class="chip ${pick === pc ? 'on' : ''}" data-pc="${pc}">${nm(pc)}</button>`).join('');
+    let h = ''; for (let f = 0; f <= HALS_FRETS; f++) h += `<div class="fn ${f ? '' : 'z'} ${HALS_DOTS.includes(f) ? 'm' : ''}">${f}</div>`;
+    HALS_OPEN.forEach((open, i) => { for (let f = 0; f <= HALS_FRETS; f++) {
+      const pc = (open + f) % 12;
+      h += `<button class="nt ${f ? '' : 'z'} ${f === HALS_FRETS ? 'l' : ''} ${HALS_DOTS.includes(f) ? 'm' : ''} ${SHARP[pc].length > 1 ? 'x' : ''} ${pick === pc ? 'on' : ''}" style="--s:${1 + i * .6}px" data-s="${i}" data-f="${f}" aria-label="${nm(pc)}, snaar ${i + 1}, ${f ? 'fret ' + f : 'los'}"><b>${nm(pc)}</b></button>`;
+    } });
+    $('#hals').innerHTML = h; $('#hals').classList.toggle('kies', pick >= 0);
+  };
+  draw();
+  $('#hSoort').onclick = e => { const b = e.target.closest('[data-mol]'); if (!b) return; S.settings.halsMol = !!b.dataset.mol; saveSettings(); draw(); };
+  $('#hNoten').onclick = e => { const b = e.target.closest('[data-pc]'); if (!b) return; pick = +b.dataset.pc === pick ? -1 : +b.dataset.pc; draw(); };
+  $('#hals').onclick = e => {
+    const b = e.target.closest('.nt'); if (!b) return; const i = +b.dataset.s, f = +b.dataset.f;
+    pick = (HALS_OPEN[i] + f) % 12; draw(); $(`#hals [data-s="${i}"][data-f="${f}"]`).focus({ preventScroll: true });
+    try { playChord([[0, 1, 2, 3, 4, 5].map(k => k === 5 - i ? f : -1), null, 1]); } catch (err) { console.warn(err); } // zonder geluid werkt het ook
+  };
+};
 const CHORD_BACK = { v: '#/more' }; // terug naar waar je vandaan kwam (Liederen of Meer)
 window.addEventListener('hashchange', e => { if (/#\/chords/.test(location.hash)) { const from = (e.oldURL.split('#')[1] || ''); if (/^\/(songs|more)/.test(from)) CHORD_BACK.v = '#' + from.split('/').slice(0, 2).join('/'); } }, true);
 VIEWS.chords = async (start = 'G') => {
@@ -5386,7 +5436,7 @@ VIEWS.more = async () => {
       <p style="margin:0">Ga naar de Opwekking-shop om (nieuwe) liederen aan te schaffen.</p>
       <div class="row-actions"><a class="btn sec" href="https://shop.opwekking.nl/categorie/muziek/bladmuziek/gitaarakkoorden/downloads-voor-apps/" target="_blank" rel="noopener">Naar Opwekking-shop ↗</a></div></div>
     <div class="card"><h3>🎸 Gereedschap</h3>
-      <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords"><span class="chordico">${chordIco(18)}</span> Akkoordenboek</a><button class="btn sec" id="metro">${METRO_ICON} Metronoom</button></div></div>
+      <div class="row-actions" style="margin-top:0"><a class="btn sec" href="#/chords"><span class="chordico">${chordIco(18)}</span> Akkoordenboek</a><button class="btn sec" id="metro">${METRO_ICON} Metronoom</button><a class="btn sec" href="#/hals">${HALS_ICON} Gitaarhals</a></div></div>
     <div class="card" id="mapsCard"><h3>📁 Mappen op het beginscherm</h3>
       <p class="muted" style="margin:0 0 6px;font-size:14px">Kies welke mappen je bij Liederen ziet. Wat uit staat zie je ook niet bij <b>Alle</b>. Er wordt niets verwijderd: zet een map weer aan en alles is terug.</p>
       ${[...MAPS, 'lists'].map(m => `<label class="pick setrow" style="padding:10px 0;${m === 'lists' ? 'padding-bottom:0' : 'border-bottom:1px solid var(--line)'}"><span>${m === 'lists' ? 'Playlists' : BANKS[m]} <span class="muted" style="font-size:13px">${m === 'lists' ? S.playlists.length : S.songs.filter(x => mapOf(x) === m).length}</span></span><input type="checkbox" class="switch" data-map="${m}" ${shownMap(m) ? 'checked' : ''}></label>`).join('')}</div>
