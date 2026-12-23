@@ -584,16 +584,72 @@ const FILE_ACCEPT = '.pdf,.zip,.docx,.doc,.txt,.cho,.chordpro,.chopro,.crd,.pro,
 function fetchingModal() {
   return modal(`<h2>Bestand ophalen…</h2><p class="muted" style="margin-top:0">Komt het uit Google Drive? Dan wordt het eerst gedownload. Bij een groot bestand kan dat een paar minuten duren. Laat het scherm aan.</p><div class="progbar"><i class="busy"></i></div><div class="actions"><button class="btn sec" data-close>Verbergen</button></div>`);
 }
-async function withFetching(promise) {
-  let shown = null; const t = setTimeout(() => { shown = fetchingModal(); }, 600);
-  try { return await promise; } finally { clearTimeout(t); if (shown && shown.isConnected) closeModal(); }
+// Een bestand uit Google Drive kan onderweg blijven hangen. Daarom wachten we nooit eindeloos (in seconden dat de app in beeld is).
+const WAITS = { open: 60, data: 60, zip: 180, text: 60 };
+// Wacht op iets, maar niet langer dan sec seconden, en stop meteen als de gebruiker op Stoppen tikt (job.stop)
+function guard(promise, sec, job) {
+  return new Promise((res, rej) => {
+    let n = 0; const t = setInterval(() => {
+      if (job?.stop) end(rej, Object.assign(new Error('gestopt'), { stopped: true }));
+      else if (document.visibilityState === 'visible' && ++n >= sec * 4) end(rej, Object.assign(new Error('kwam niet binnen'), { unread: true }));
+    }, 250);
+    const end = (f, v) => { clearInterval(t); f(v); };
+    promise.then(v => end(res, v), e => end(rej, e));
+  });
+}
+// Een gekozen bestand helemaal binnenhalen. Zolang er iets binnenkomt, mag het zo lang duren als nodig is.
+async function readBytes(file, job, onProg) {
+  const parts = []; let size = 0, rd = null;
+  try {
+    if (!file.stream) return await guard(file.arrayBuffer(), WAITS.zip, job);
+    rd = file.stream().getReader();
+    for (;;) {
+      const { done, value } = await guard(rd.read(), WAITS.data, job); if (done) break;
+      parts.push(value); size += value.length; onProg?.(size, file.size);
+    }
+  } catch (e) { rd?.cancel().catch(() => { }); if (e.stopped || e.unread) throw e; console.warn(e); throw Object.assign(new Error('kon niet gelezen worden'), { unread: true }); }
+  if (!size) throw Object.assign(new Error('kwam leeg binnen'), { unread: true });
+  return new Blob(parts).arrayBuffer();
+}
+const PICK_KEY = 'liedboek-kiezer'; // 'gewoon' = op dit apparaat werkt de andere bestandskiezer beter
+const plainPicker = () => { try { return localStorage.getItem(PICK_KEY) === 'gewoon'; } catch { return false; } };
+const DRIVE_TIP = 'Lukt het dan nog niet? Open de <b>Google Drive</b>-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het daarna in Liedboek uit <b>Downloads</b>.';
+// De andere bestandskiezer openen en die op dit apparaat onthouden. Moet rechtstreeks uit een tik komen.
+function pickOther(multiple = true) { try { localStorage.setItem(PICK_KEY, 'gewoon'); } catch { } return pickInput(ANDROID ? FILE_ACCEPT : '', multiple, true); }
+// Bestanden uit de bestandskiezer van Android openen. Eén bestand dat hapert, houdt de rest niet tegen.
+async function openHandles(hs, multiple) {
+  const job = { stop: false }, files = [], bad = []; let shown = null, n = 0;
+  const say = () => { const p = shown && $('#fetchN', shown); if (p) p.textContent = `${n} van ${hs.length} binnen`; };
+  const t = setTimeout(() => {
+    shown = fetchingModal(); const b = $('[data-close]', shown); b.textContent = 'Stoppen'; shown._gone = () => { job.stop = true; };
+    if (hs.length > 1) $('.progbar', shown).insertAdjacentHTML('beforebegin', '<p class="muted" id="fetchN"></p>'); say();
+  }, 600);
+  const queue = hs.map((h, i) => [h, i]);
+  await Promise.all([1, 2, 3].map(async () => {
+    while (queue.length && !job.stop) {
+      const [h, i] = queue.shift();
+      try { files[i] = await guard(h.getFile(), WAITS.open, job); n++; say(); } catch (e) { if (!e.stopped) { console.warn(e); bad.push(h.name); } }
+    }
+  }));
+  clearTimeout(t); if (shown) { shown._gone = null; if (shown.isConnected && !job.stop) closeModal(); }
+  if (job.stop) return [];
+  const ok = files.filter(Boolean); if (!bad.length) return ok;
+  return new Promise(res => {
+    const m = modal(`<h2>${bad.length === 1 ? 'Eén bestand kwam' : bad.length + ' bestanden kwamen'} niet binnen</h2>
+      <p class="muted" style="margin-top:0;word-break:break-word">${bad.slice(0, 8).map(esc).join('<br>')}${bad.length > 8 ? '<br>…' : ''}</p>
+      <p>Probeer het op een andere manier: kies het bestand dan nog een keer. ${DRIVE_TIP}</p>
+      <div class="actions"><button class="btn sec" id="pkGo">${ok.length ? `Doorgaan met ${ok.length}` : 'Annuleren'}</button><button class="btn" id="pkOther">Andere manier</button></div>`);
+    m._gone = () => res([]);
+    $('#pkGo', m).onclick = () => { m._gone = null; closeModal(); res(ok); };
+    $('#pkOther', m).onclick = () => { m._gone = null; const p = pickOther(multiple); closeModal(); p.then(more => res([...ok, ...more])); };
+  });
 }
 // wait: na het kiezen meteen laten zien dat het bestand nog binnenkomt
 function pickFiles(accept = '', multiple = true, wait = false) {
   // Op Android: rechtstreeks de bestandskiezer van het systeem openen (Bestanden, Google Drive, USB-stick…)
-  if (ANDROID && !accept && window.showOpenFilePicker) {
+  if (ANDROID && !accept && window.showOpenFilePicker && !plainPicker()) {
     return showOpenFilePicker({ multiple }).then(
-      hs => withFetching(Promise.all(hs.map(h => h.getFile()))),
+      hs => openHandles(hs, multiple),
       e => { if (e?.name !== 'AbortError') console.warn(e); return e?.name === 'AbortError' ? [] : pickInput(FILE_ACCEPT, multiple, wait); });
   }
   return pickInput(accept || (ANDROID ? FILE_ACCEPT : ''), multiple, wait);
@@ -2299,7 +2355,7 @@ async function importDialog(list) {
   if (zips.length) modal('<h2>Bestand openen…</h2><p class="muted" style="margin-top:0">Even geduld.</p>');
   for (const f of zips) {
     try {
-      const z = await zipOpen(f);
+      const z = await guard(zipOpen(f), WAITS.zip);
       if (z.list.some(e => e.name === 'liedboek.json')) { if (files.length === 1) { closeModal(); return restoreZip(z); } backs.push({ name: f.name, z }); continue; } // een Liedboek-backup
       if (z.list.some(e => /(^|\/)OnSong\.sqlite3$/.test(e.name))) onsong.push({ name: f.name, z });
       else items.push(...zipItems(z));
@@ -2356,9 +2412,9 @@ async function sha256(buf) {
   catch { return ''; }
 }
 // Vingerafdrukken van bestanden die er al in staan, zodat dubbele bestanden worden overgeslagen
-async function hashIndex(setProg) {
+async function hashIndex(setProg, job) {
   const todo = S.songs.filter(s => s.pdfId && !s.srcHashes);
-  for (let i = 0; i < todo.length; i++) {
+  for (let i = 0; i < todo.length && !job?.stop; i++) {
     setProg(`Bestaande liederen nalopen… ${i + 1} van ${todo.length}`);
     const f = await DB.get('files', todo[i].pdfId), h = f?.data ? await sha256(f.data) : '';
     todo[i].srcHashes = h ? [h] : []; await DB.put('songs', todo[i]); // niet saveSong: het lied is niet gewijzigd
@@ -2382,25 +2438,30 @@ function goThen(h, fn) {
   else { window.addEventListener('hashchange', () => setTimeout(fn, 0), { once: true }); location.hash = h; }
 }
 async function importFiles({ onsong = [], items = [], skipped = [], opw = true, extract = false, map = 'auto', split = false }) {
-  const setProg = progModal('Bezig met toevoegen…');
-  await keepAwake();
-  const R = { made: [], linked: 0, dup: 0, dupSongs: [], lists: [], skipped: [...skipped] };
+  const setProg = progModal('Bezig met toevoegen…'), job = { stop: false };
+  $('#modalBg .modal').insertAdjacentHTML('beforeend', '<div class="actions"><button class="btn sec" id="impStop">Stoppen</button></div>');
+  $('#impStop').onclick = e => { job.stop = true; e.target.disabled = true; e.target.textContent = 'Stopt…'; };
+  keepAwake(); // niet op wachten: dat mag het toevoegen nooit ophouden
+  const R = { job, unread: 0, left: 0, made: [], linked: 0, dup: 0, dupSongs: [], lists: [], skipped: [...skipped] };
   try {
-    const hashes = await hashIndex(setProg);
+    const hashes = await hashIndex(setProg, job);
     for (const o of onsong) {
+      if (job.stop) break;
       try { await importOnSong(o.z, hashes, R, setProg, opw, extract, map); } catch (e) { console.warn(e); R.skipped.push(o.name + ' (' + e.message + ')'); }
     }
     for (let i = 0; i < items.length; i++) {
-      const it = items[i]; setProg(`${i + 1} van ${items.length}: ${it.name}`, i / items.length);
-      try { await importOne(it, hashes, R, opw, extract, map); } catch (e) { console.warn(e); R.skipped.push(it.name + ' (' + e.message + ')'); }
+      if (job.stop) { R.left = items.length - i; break; }
+      const it = items[i], step = `${i + 1} van ${items.length}: ${it.name}`; setProg(step, i / items.length);
+      R.onProg = (got, all) => { if (all > 2e6) setProg(`${step} (${Math.round(got / 1e6)} van ${Math.round(all / 1e6)} MB)`); };
+      try { await importOne(it, hashes, R, opw, extract, map); } catch (e) { if (e.stopped) { R.left = items.length - i; break; } console.warn(e); if (e.unread) R.unread++; R.skipped.push(it.name + ' (' + e.message + ')'); }
     }
   } finally { letSleep(); closeModal(); }
   const nSkip = R.skipped.length;
-  if (split) { // "Hier staan meerdere liederen in": meteen door naar opknippen
+  if (split && !job.stop) { // "Hier staan meerdere liederen in": meteen door naar opknippen
     const s = R.made.find(x => x.pdfId && attachKind(x) === 'pdf') || R.dupSongs.find(x => x.pdfId && !x.pages && attachKind(x) === 'pdf');
     if (s) { toast(R.made.includes(s) ? 'Toegevoegd ✔ Nu opknippen' : 'Deze PDF stond er al in. Nu opknippen', 3000); return go('#/split/' + s.id); }
   }
-  if (R.made.length === 1 && !R.linked && !R.lists.length && !R.dup && !nSkip) {
+  if (R.made.length === 1 && !R.linked && !R.lists.length && !R.dup && !nSkip && !job.stop) {
     const lijkt = findDuplicates().some(g => g.songs.includes(R.made[0])); // alleen melden, nooit vanzelf samenvoegen
     toast(lijkt ? 'Toegevoegd ✔ Dit lied lijkt op een lied dat er al in stond: zie Meer → Dubbele liederen' : 'Toegevoegd ✔', lijkt ? 5000 : 2400);
     const one = R.made[0]; go('#/song/' + one.id);
@@ -2416,14 +2477,18 @@ async function importFiles({ onsong = [], items = [], skipped = [], opw = true, 
   if (R.lists.length) parts.push(`${R.lists.length === 1 ? 'Playlist' : R.lists.length + ' playlists'}: ${R.lists.map(p => '<b>' + esc(p.name) + '</b>').join(', ')}`);
   if (R.dup) parts.push(`${R.dup} stond${R.dup === 1 ? '' : 'en'} er al in en ${R.dup === 1 ? 'is' : 'zijn'} overgeslagen`);
   if (nSkip) parts.push(`${nSkip} overgeslagen (geen bladmuziek of niet te lezen)`);
+  if (R.left) parts.push(`Gestopt: ${R.left} niet toegevoegd`);
   ui.sort = 'recent'; ui.filter = MAPS.includes(map) ? map : 'alle'; ui.q = '';
   // alleen melden, nooit vanzelf samenvoegen
   const newDups = R.made.length ? findDuplicates().filter(g => g.songs.some(s => R.made.includes(s))).length : 0;
-  goThen('#/songs', () => modal(`<h2>${R.made.length || R.linked || R.lists.length ? 'Klaar ✔' : 'Niets nieuws toegevoegd'}</h2>
+  goThen('#/songs', () => { const m = modal(`<h2>${job.stop ? 'Gestopt' : R.made.length || R.linked || R.lists.length ? 'Klaar ✔' : 'Niets nieuws toegevoegd'}</h2>
     <p style="margin-top:0">${parts.join('<br>') || 'Er zijn geen nieuwe liederen gevonden.'}</p>
     ${R.skipped.length ? `<details><summary class="muted" style="cursor:pointer">Welke bestanden zijn overgeslagen?</summary><p class="muted" style="font-size:13px;word-break:break-word">${R.skipped.map(esc).join('<br>')}</p></details>` : ''}
     ${newDups ? `<p class="muted" style="font-size:13px">🧹 ${newDups === 1 ? 'Eén nieuw lied lijkt' : newDups + ' nieuwe liederen lijken'} op een lied dat er al in stond. Je kunt dat bekijken bij <a href="#/dubbel" style="color:var(--accent);text-decoration:underline">Dubbele liederen</a>; er wordt niets vanzelf weggehaald.</p>` : ''}
-    <div class="actions">${R.lists.length === 1 ? `<a class="btn sec" href="#/playlist/${R.lists[0].id}">Playlist openen</a>` : ''}<button class="btn" data-close>OK</button></div>`));
+    ${R.unread ? `<p>${R.unread === 1 ? 'Eén bestand kwam' : R.unread + ' bestanden kwamen'} niet goed binnen. Kies ${R.unread === 1 ? 'het' : 'ze'} op een andere manier nog een keer. Wat er al in staat, wordt overgeslagen. ${DRIVE_TIP}</p>` : ''}
+    <div class="actions">${R.lists.length === 1 ? `<a class="btn sec" href="#/playlist/${R.lists[0].id}">Playlist openen</a>` : ''}${R.unread ? '<button class="btn sec" data-close>Sluiten</button><button class="btn" id="impOther">Andere manier</button>' : '<button class="btn" data-close>OK</button>'}</div>`);
+    if (R.unread) $('#impOther', m).onclick = () => { const p = pickOther(); closeModal(); p.then(fs => { if (fs.length) importDialog(fs); }); };
+  });
 }
 // Liederen met alleen een PDF: de akkoorden er alsnog als tekst uithalen, zodat toonsoort en capo werken.
 // Alleen de tekst (en een lege toonsoort) wordt ingevuld. De PDF, playlists en aantekeningen blijven zoals ze zijn.
@@ -2457,7 +2522,7 @@ async function chordsFromPdfs() {
 }
 // Eén los bestand (of een bestand uit een zip) toevoegen
 async function importOne(it, hashes, R, opw, extract, map = 'auto') {
-  const kind = it.kind, f = await it.load(), buf = await f.arrayBuffer(), hash = await sha256(buf);
+  const kind = it.kind, f = await guard(it.load(), WAITS.zip, R.job), buf = await readBytes(f, R.job, R.onProg), hash = await sha256(buf);
   const ex0 = hash ? hashes.get(hash) || hashes.get(hash + '#split') : null;
   if (ex0) { // staat er al in (eventueel opgeknipt): wel het label van de map (bijv. "kerst") erbij zetten
     const ex = ex0, has = String(ex.tags || '').toLowerCase().split(/\s*,\s*/);
@@ -2488,7 +2553,7 @@ async function importOne(it, hashes, R, opw, extract, map = 'auto') {
   else { song = setMap(newSong({ title: meta.title, number: meta.number, key: meta.key, capo: meta.capo, tags, pdfId: id, fileType: type }), tm); R.made.push(song); }
   if (hash) { (song.srcHashes ||= []).push(hash); hashes.set(hash, song); }
   if (kind === 'pdf' && extract && !(song.content || '').trim()) {
-    try { const txt = await pdfToText(buf); if (looksLikeChords(txt)) { song.content = txt; song.textFromPdf = true; song.key ||= keyFromChord(firstChord(txt)); } } catch (e) { console.warn(e); }
+    try { const txt = await guard(pdfToText(buf), WAITS.text, R.job); if (looksLikeChords(txt)) { song.content = txt; song.textFromPdf = true; song.key ||= keyFromChord(firstChord(txt)); } } catch (e) { console.warn(e); }
   }
   await saveSong(song);
 }
@@ -2520,7 +2585,7 @@ async function importOnSong(z, hashes, R, setProg, opw, extract, map = 'auto') {
   const folder = {};
   for (const e of z.list) { const m = !e.dir && e.name.match(/(?:^|\/)Songs\/([^/]+)\/([^/]+)$/); if (m) (folder[m[1]] ||= []).push(e); }
   const idMap = {};
-  for (let i = 0; i < songs.length; i++) {
+  for (let i = 0; i < songs.length && !R.job?.stop; i++) {
     const s = songs[i], title = String(s.title || '').trim(); setProg(`OnSong: ${i + 1} van ${songs.length} – ${title}`, i / songs.length);
     try {
       const have = S.songs.find(x => x.onsongId === s.ID); if (have) { idMap[s.ID] = have.id; R.dup++; continue; }
@@ -2547,7 +2612,7 @@ async function importOnSong(z, hashes, R, setProg, opw, extract, map = 'auto') {
         song.pdfId = id; song.fileType = type;
         if (hash) { song.srcHashes = [hash]; hashes.set(hash, song); }
         if (extract && type === 'application/pdf' && !song.content.trim()) {
-          try { const txt = await pdfToText(buf); if (looksLikeChords(txt)) { song.content = txt; song.textFromPdf = true; song.key ||= keyFromChord(firstChord(txt)); } } catch (e) { console.warn(e); }
+          try { const txt = await guard(pdfToText(buf), WAITS.text, R.job); if (looksLikeChords(txt)) { song.content = txt; song.textFromPdf = true; song.key ||= keyFromChord(firstChord(txt)); } } catch (e) { console.warn(e); }
         }
       }
       if (!song.pdfId && !song.content.trim()) { R.skipped.push(title + ' (leeg)'); continue; }
@@ -2584,7 +2649,7 @@ function pasteDialog(prefill = '') {
     await saveSong(s); closeModal(); go('#/song/' + s.id);
   };
 }
-async function pickAndImport() { const files = await pickFiles(''); if (files.length) importDialog(files); }
+async function pickAndImport() { const files = await pickFiles('', true, true); if (files.length) importDialog(files); }
 /* ---------- Van een internetadres (elke server of website, bijv. Strato) ----------
    Staat de server het toe, dan haalt Liedboek een bestand rechtstreeks op. Anders gaat het adres open in een tabblad
    en downloadt de gebruiker het daar zelf. Er zit geen andere server tussen, en Liedboek vraagt of bewaart nooit een wachtwoord. */
@@ -4094,6 +4159,7 @@ const MANUAL = [
   ['➕', 'Liederen toevoegen', `<ul>
     <li>Tik bij <b>Liederen</b> op <b>＋</b>, of ga naar <b>Meer → Liederen toevoegen</b>.</li>
     <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip. Uit Google Drive: tik op <b>☰ → Google Drive</b>.</li>
+    <li><b>Komt een bestand uit Google Drive niet binnen?</b> Na een minuut zonder voortgang slaat de app het over. Tik dan op <b>Andere manier</b> en kies het opnieuw. Of tik in de Drive-app bij het bestand op <b>⋮ → Downloaden</b> en kies het uit <b>Downloads</b>. Met <b>Stoppen</b> breek je het toevoegen af; wat er al in staat, blijft staan.</li>
     <li><b>Een hele map uit Drive:</b> open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.</li>
     <li><b>Hele map kiezen:</b> voor een map op je tablet of een USB-stick. Submappen worden labels.</li>
     <li><b>Van een internetadres:</b> voor muziek op een server of website, bijv. Strato. Vul het adres in en download daar een lied of een hele map. Ga terug naar Liedboek: daar staat de knop <b>Gedownloade bestanden kiezen</b> klaar. Een map wordt een <b>zip-bestand</b>: niet uitpakken, dat doet Liedboek zelf. Liedboek onthoudt het adres. Weg ermee? Tik op de prullenbak.</li>
