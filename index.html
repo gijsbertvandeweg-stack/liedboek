@@ -613,7 +613,13 @@ async function readBytes(file, job, onProg) {
 }
 const PICK_KEY = 'liedboek-kiezer'; // 'gewoon' = op dit apparaat werkt de andere bestandskiezer beter
 const plainPicker = () => { try { return localStorage.getItem(PICK_KEY) === 'gewoon'; } catch { return false; } };
-const DRIVE_TIP = 'Lukt het dan nog niet? Open de <b>Google Drive</b>-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het daarna in Liedboek uit <b>Downloads</b>.';
+// Zo kom je in de bestandskiezer van dit apparaat bij Google Drive, OneDrive en je eigen bestanden
+const PICK_FROM = 'Google Drive, OneDrive of ' + ({ iphone: 'je iPhone', ipad: 'je iPad', android: 'dit apparaat', windows: 'de Verkenner', mac: 'de Finder' }[DEVICE] || 'je computer');
+const PICK_HOW = APPLE_TOUCH ? 'Tik op <b>Kies bestand</b> en dan op <b>Blader</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
+  : ANDROID ? 'Tik op <b>☰</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
+  : 'Staan de apps van Google Drive of OneDrive op je computer? Dan vind je die links in het venster.';
+const PICK_STUCK = APPLE_TOUCH ? 'Zie je Google Drive of OneDrive niet, of blijft het laden? Open die app één keer en log in. Zet in Google Drive bij <b>Instellingen</b> het <b>Privacyscherm</b> uit.' : '';
+const DRIVE_TIP = APPLE_TOUCH ? 'Lukt het dan nog niet? Bewaar het bestand vanuit de app van Google Drive of OneDrive in <b>Bestanden</b>, op je apparaat zelf, en kies het daar.' : 'Lukt het dan nog niet? Open de <b>Google Drive</b>-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het daarna in Liedboek uit <b>Downloads</b>.';
 // De andere bestandskiezer openen en die op dit apparaat onthouden. Moet rechtstreeks uit een tik komen.
 function pickOther(multiple = true) { try { localStorage.setItem(PICK_KEY, 'gewoon'); } catch { } return pickInput(ANDROID ? FILE_ACCEPT : '', multiple, true); }
 // Bestanden uit de bestandskiezer van Android openen. Eén bestand dat hapert, houdt de rest niet tegen.
@@ -662,7 +668,9 @@ function pickInput(accept, multiple, wait, folder = false) {
     let done = false, shown = null;
     const onVis = () => {
       if (document.visibilityState !== 'visible' || done || shown) return;
-      setTimeout(() => { if (!done && !shown) shown = fetchingModal(); }, 600);
+      // Op een iPhone of iPad haalt de kiezer het bestand zelf al op. Klik je hem weg, dan komt dat bericht soms pas na een tel:
+      // even wachten dus, anders lijkt het alsof er iets binnenkomt terwijl er niets gekozen is.
+      setTimeout(() => { if (!done && !shown) shown = fetchingModal(); }, APPLE_TOUCH ? 3000 : 600);
     };
     const finish = files => {
       if (done) return; done = true; document.removeEventListener('visibilitychange', onVis);
@@ -2706,7 +2714,7 @@ function netAdd(list) {
 function netDialog(url = '', name = '') {
   const list = netSaved();
   const m = modal(`<h2>Van een internetadres</h2>
-    <p class="muted" style="margin-top:0">Vul het adres in van je server of website, bijv. Strato. Staat je muziek in Google Drive? Dat gaat makkelijker met <b>Bestanden kiezen → ☰ → Google Drive</b>.</p>
+    <p class="muted" style="margin-top:0">Vul het adres in van je server of website, bijv. Strato. Staat je muziek in Google Drive? Dat gaat makkelijker met <b>Bestanden kiezen</b>.</p>
     ${list.length ? `<label class="f">Bewaarde adressen</label><div class="alist" id="netList">${list.map((a, i) => `<div style="display:flex;gap:4px;align-items:center">
       <button class="row" data-net="${i}" style="flex:1;min-width:0"><span class="main"><span class="t" style="display:block">${esc(a.name)}</span><span class="s" style="display:block">${esc(a.url.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, ''))}</span></span></button>
       <button class="icon plain" data-netdel="${i}" title="Verwijderen" aria-label="${esc(a.name)} verwijderen">${ico('trash', 20)}</button></div>`).join('')}</div>` : ''}
@@ -2889,12 +2897,14 @@ function netFailed(u, name, label, why, save) {
 function addMenu() {
   const here = currentFolder(), afs = here === 'afspraken';
   const m = modal(`<h2>${here ? 'Toevoegen aan ' + BANKS[here] : 'Lied toevoegen'}</h2>
-    <button class="btn sec block" data-a="files">📂 Bestanden kiezen<br><small style="font-weight:400">PDF, Word, foto, ChordPro, zip of OnSong-backup – van je tablet, Google Drive of een USB-stick</small></button>
-    <button class="btn sec block" data-a="folder">🗂 Hele map kiezen<br><small style="font-weight:400">Alle muziek uit een map op je tablet of USB-stick, ook uit submappen. Map in Google Drive? Kies dan Bestanden kiezen en in de map ⋮ → Alles selecteren.</small></button>
+    <button class="btn block" data-a="files">📂 Bestanden kiezen<br><small style="font-weight:400">Uit ${PICK_FROM}</small></button>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">${APPLE_TOUCH ? '<b>Kies bestand → Blader</b>' : PICK_HOW}</p>
+    ${PICK_STUCK ? `<details class="muted" style="font-size:13px;margin:0 0 12px"><summary style="padding:6px 0;cursor:pointer">Blijft Google Drive laden?</summary>${PICK_STUCK}</details>` : ''}
+    <button class="btn sec block" data-a="folder">🗂 Hele map kiezen<br><small style="font-weight:400">${APPLE_TOUCH ? 'Alleen uit iCloud Drive of van dit apparaat' : 'Alle muziek uit een map op dit apparaat of een USB-stick, ook uit submappen.' + (ANDROID ? ' Map in Google Drive? Kies dan Bestanden kiezen en in de map ⋮ → Alles selecteren.' : '')}</small></button>
     <button class="btn sec block" data-a="net">🌐 Van een internetadres<br><small style="font-weight:400">Bijv. Strato of een andere server</small></button>
     <button class="btn sec block" data-a="paste">📋 Tekst met akkoorden plakken</button>
     <button class="btn sec block" data-a="new">✏️ ${afs ? 'Nieuwe afspraak typen' : 'Nieuw lied typen'}</button>
-    <p class="muted" style="font-size:13px">Tip: in de Google Drive-app kun je bij een bestand ook kiezen voor <b>⋮ → Een kopie sturen → Liedboek</b> (als de app geïnstalleerd is).</p>
+    ${ANDROID ? '<p class="muted" style="font-size:13px">Tip: in de Google Drive-app kun je bij een bestand ook kiezen voor <b>⋮ → Een kopie sturen → Liedboek</b> (als de app geïnstalleerd is).</p>' : ''}
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
   $$('[data-a]', m).forEach(b => b.onclick = () => {
     const a = b.dataset.a; closeModal();
@@ -4158,7 +4168,7 @@ const MANUAL = [
   ['📲', INSTALL[DEVICE][0], installList()],
   ['➕', 'Liederen toevoegen', `<ul>
     <li>Tik bij <b>Liederen</b> op <b>＋</b>, of ga naar <b>Meer → Liederen toevoegen</b>.</li>
-    <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip. Uit Google Drive: tik op <b>☰ → Google Drive</b>.</li>
+    <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip, uit ${PICK_FROM}. ${PICK_HOW} ${PICK_STUCK}</li>
     <li><b>Komt een bestand uit Google Drive niet binnen?</b> Na een minuut zonder voortgang slaat de app het over. Tik dan op <b>Andere manier</b> en kies het opnieuw. Of tik in de Drive-app bij het bestand op <b>⋮ → Downloaden</b> en kies het uit <b>Downloads</b>. Met <b>Stoppen</b> breek je het toevoegen af; wat er al in staat, blijft staan.</li>
     <li><b>Een hele map uit Drive:</b> open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.</li>
     <li><b>Hele map kiezen:</b> voor een map op je tablet of een USB-stick. Submappen worden labels.</li>
@@ -5256,7 +5266,7 @@ VIEWS.more = async () => {
   const fetchDone = ['klaar', 'meer-nee'].includes(localStorage.getItem('liedboek-ophalen'));
   app.innerHTML = `<header class="top root"><h1>Meer<small>Toevoegen, instellingen en backup</small></h1></header><div class="wrap">
     ${fetchDone ? '' : `<div class="card hint" id="getHint"><h3>📥 Je liederen ophalen</h3>
-      <p>Tik op <b>Ophalen</b>, dan <b>☰ → Google Drive</b>. Daarna:</p>
+      <p>Tik op <b>Ophalen</b>. ${PICK_HOW}</p>
       <ul style="margin:6px 0 0;padding-left:20px">
         <li><b>Liedboek-backup (zip)?</b> Tik dat ene bestand aan. Dan komen ook je playlists en notities mee.</li>
         <li><b>Map met losse liederen (PDF's)?</b> Een map in Google Drive kun je niet als geheel aantikken. Open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.</li>
@@ -5270,7 +5280,7 @@ VIEWS.more = async () => {
       ${DEVICE !== 'android' ? `<div class="muted" style="font-size:13px;line-height:1.45">${installList('margin:0;padding-left:20px')}</div>` : `<p class="muted" style="font-size:13px;margin-bottom:0"><b>Chrome:</b> menu ⋮ → <i>App installeren</i> of <i>Toevoegen aan startscherm</i>.<br><b>Internet:</b> menu ☰ → <i>Pagina toevoegen aan</i> → <i>Startscherm</i>.</p>`}`}
     </div>
     <div class="card"><h3>➕ Liederen toevoegen</h3>
-      <button class="btn block" id="iFiles">📂 Bestanden kiezen (PDF, Word, foto, ChordPro, zip)</button>
+      <button class="btn block" id="iFiles">📂 Bestanden kiezen<br><small style="font-weight:400">Uit ${PICK_FROM}</small></button>
       <button class="btn sec block" id="iFolder">🗂 Hele map kiezen (alle muziek uit een map)</button>
       <button class="btn sec block" id="iNet">🌐 Van een internetadres (bijv. Strato of een andere server)</button>
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button></div>
