@@ -582,10 +582,13 @@ const APPLE_TOUCH = DEVICE === 'ipad' || DEVICE === 'iphone';
 const FILE_ACCEPT = '.pdf,.zip,.docx,.doc,.txt,.cho,.chordpro,.chopro,.crd,.pro,.onsong,.backup,.json';
 // Laat zien dat een bestand nog binnenkomt (Google Drive downloadt het eerst)
 function fetchingModal() {
-  return modal(`<h2>Bestand ophalen…</h2><p class="muted" style="margin-top:0">Komt het uit Google Drive? Dan wordt het eerst gedownload. Bij een groot bestand kan dat een paar minuten duren. Laat het scherm aan.</p><div class="progbar"><i class="busy"></i></div><div class="actions"><button class="btn sec" data-close>Verbergen</button></div>`);
+  const m = modal(`<h2>Bestand ophalen…</h2><p class="muted" style="margin-top:0">Komt het uit Google Drive? Dan wordt het eerst gedownload. Bij een groot bestand kan dat een paar minuten duren. Laat het scherm aan.</p><div class="progbar"><i class="busy"></i></div><div class="actions"><button class="btn sec" data-close>Verbergen</button></div>`);
+  // blijft het draaien, dan staat er na een kwart minuut bij wat je kunt doen
+  setTimeout(() => { if (m.isConnected) $('.progbar', m).insertAdjacentHTML('afterend', `<p id="fetchTip"><b>Blijft het draaien?</b> ${APPLE_TOUCH ? DRIVE_SAVE : 'Open de <b>Google Drive</b>-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het daarna in Liedboek uit <b>Downloads</b>.'}</p>`); }, WAITS.tip * 1000);
+  return m;
 }
 // Een bestand uit Google Drive kan onderweg blijven hangen. Daarom wachten we nooit eindeloos (in seconden dat de app in beeld is).
-const WAITS = { open: 60, data: 60, zip: 180, text: 60 };
+const WAITS = { tip: 15, open: 60, data: 60, zip: 180, text: 60 };
 // Wacht op iets, maar niet langer dan sec seconden, en stop meteen als de gebruiker op Stoppen tikt (job.stop)
 function guard(promise, sec, job) {
   return new Promise((res, rej) => {
@@ -611,6 +614,7 @@ async function readBytes(file, job, onProg) {
   if (!size) throw Object.assign(new Error('kwam leeg binnen'), { unread: true });
   return new Blob(parts).arrayBuffer();
 }
+const DRIVE_SAVE = 'Open de app van <b>Google Drive</b>, tik bij het bestand op <b>⋯ → Openen in → Bewaar in Bestanden</b> en kies <b>Op mijn ' + (DEVICE === 'ipad' ? 'iPad' : 'iPhone') + '</b>. Kies het daarna in Liedboek uit die map.';
 const PICK_KEY = 'liedboek-kiezer'; // 'gewoon' = op dit apparaat werkt de andere bestandskiezer beter
 const plainPicker = () => { try { return localStorage.getItem(PICK_KEY) === 'gewoon'; } catch { return false; } };
 // Zo kom je in de bestandskiezer van dit apparaat bij Google Drive, OneDrive en je eigen bestanden
@@ -618,8 +622,8 @@ const PICK_FROM = 'Google Drive, OneDrive of ' + ({ iphone: 'je telefoon', ipad:
 const PICK_HOW = APPLE_TOUCH ? 'Tik op <b>Kies bestand</b> en dan op <b>Blader</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
   : ANDROID ? 'Tik op <b>☰</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
   : 'Staan de apps van Google Drive of OneDrive op je computer? Dan vind je die links in het venster.';
-const PICK_STUCK = APPLE_TOUCH ? 'Zie je Google Drive of OneDrive niet, of blijft het laden? Open die app één keer en log in. Zet in Google Drive bij <b>Instellingen</b> het <b>Privacyscherm</b> uit.' : '';
-const DRIVE_TIP = APPLE_TOUCH ? 'Lukt het dan nog niet? Bewaar het bestand vanuit de app van Google Drive of OneDrive in <b>Bestanden</b>, op je apparaat zelf, en kies het daar.' : 'Lukt het dan nog niet? Open de <b>Google Drive</b>-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het daarna in Liedboek uit <b>Downloads</b>.';
+const PICK_STUCK = APPLE_TOUCH ? 'Zie je Google Drive of OneDrive niet, of blijft het laden? Open die app één keer en log in. Zet in Google Drive bij <b>Instellingen</b> het <b>Privacyscherm</b> uit. Helpt dat niet? ' + DRIVE_SAVE : '';
+const DRIVE_TIP = APPLE_TOUCH ? 'Lukt het dan nog niet? ' + DRIVE_SAVE : 'Lukt het dan nog niet? Open de <b>Google Drive</b>-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het daarna in Liedboek uit <b>Downloads</b>.';
 // De andere bestandskiezer openen en die op dit apparaat onthouden. Moet rechtstreeks uit een tik komen.
 function pickOther(multiple = true) { try { localStorage.setItem(PICK_KEY, 'gewoon'); } catch { } return pickInput(ANDROID ? FILE_ACCEPT : '', multiple, true); }
 // Bestanden uit de bestandskiezer van Android openen. Eén bestand dat hapert, houdt de rest niet tegen.
