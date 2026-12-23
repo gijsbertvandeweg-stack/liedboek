@@ -263,6 +263,8 @@ body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(
 .swipe{position:relative;margin-bottom:8px;border-radius:12px;overflow:hidden;transition:opacity .2s}
 .swipe .row{margin-bottom:0;z-index:1;touch-action:pan-y;transition:transform .4s var(--ease),background-color .2s;-webkit-user-drag:none}
 .swipe .row:focus-visible{outline-offset:-3px}
+.list>.swipe[data-id]{contain-intrinsic-size:auto 48px;margin-bottom:6px} /* liederen: compacte rijen, zodat er meer in beeld passen */
+.swipe[data-id] .row{min-height:48px;padding:5px 12px}
 .swdel{position:absolute;top:0;right:0;bottom:0;width:112px;border:0;background:var(--bad);color:var(--bad-ink);font-weight:700;font-size:14px;line-height:1.3;visibility:hidden}
 .swipe.sw .swdel{visibility:visible}
 .swipe.sw{background:var(--bad)}
@@ -3073,9 +3075,12 @@ VIEWS.songs = () => {
     let list = S.songs.filter(s => inBank(s, f));
     if (q) list = list.filter(s => songFold(s).includes(q));
     list = sortedSongs(list);
-    $('#list').innerHTML = list.map(s => `<div class="swipe" data-id="${s.id}"><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${hit(s.number, q)}</span>
-      <div class="main"><div class="t">${hit(s.title || '(zonder titel)', q)}</div><div class="s">${[hit(s.artist, q), songKey(s) && 'Toon ' + esc(songKey(s)), s.tempo && '♩ ' + esc(s.tempo), hit(s.tags, q)].filter(Boolean).join(' · ') || '&nbsp;'}</div></div>
-      ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${s.pdfId ? `<span class="tag">${ATTACH_LABEL[attachKind(s)].toUpperCase()}${s.pages ? ' · P. ' + pagesText(s.pages) : ''}</span>` : ''}${s.content ? '<span class="tag">♪</span>' : ''}</a></div>`).join('')
+    $('#list').innerHTML = list.map(s => {
+      const sub = [hit(s.artist, q), s.tempo && '♩ ' + esc(s.tempo), hit(s.tags, q)].filter(Boolean).join(' · '); // tweede regel alleen als er iets te melden is
+      return `<div class="swipe" data-id="${s.id}"><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${hit(s.number, q)}</span>
+      <div class="main"><div class="t">${hit(s.title || '(zonder titel)', q)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>
+      ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${s.pdfId ? `<span class="tag">${ATTACH_LABEL[attachKind(s)].toUpperCase()}${s.pages ? ' · P. ' + pagesText(s.pages) : ''}</span>` : ''}${s.content ? '<span class="tag">♪</span>' : ''}</a></div>`;
+    }).join('')
       || `<div class="empty-state">${q ? 'Niets gevonden.' + ((S.settings.hideMaps || []).length ? '<br><small>Sommige mappen staan uit. Dat pas je aan bij <b>Meer → Mappen op het beginscherm</b>.</small>' : '') : f === 'afspraken' ? 'Nog geen muzikale afspraken.<br>Tik bovenin op <b>＋</b> om een PDF, foto of tekst toe te voegen.' : S.songs.length ? 'Hier staat nog niets.' : 'Nog geen liederen.<br>Tik bovenin op <b>＋</b> om te beginnen.'}</div>`;
   };
   $('#q').oninput = e => { ui.q = e.target.value; draw(); };
