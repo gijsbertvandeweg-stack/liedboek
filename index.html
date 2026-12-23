@@ -289,9 +289,17 @@ body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(
 .sp-pg .sp-lab{position:absolute;left:0;right:0;bottom:0;padding:5px 7px;font-size:13px;font-weight:700;line-height:1.3;text-align:left;background:#fff;color:#14213d}
 .sp-pg.start .sp-lab{background:var(--brand);color:var(--brand-ink)}
 /* bladeren in een playlist */
+.top #nums{flex:none;padding:9px 13px;font-size:15px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+/* telefoon: de titel op twee regels, dan past de knop Nummers erbij */
+@media(max-width:480px){.top #nums{padding:9px 10px;font-size:14px}.top.play h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;font-size:14px;line-height:1.2}.top.play h1 small{display:none}}
+.numlist{position:fixed;z-index:20;box-sizing:border-box;width:max-content;max-width:min(calc(100vw - 24px),460px);overflow:auto;overscroll-behavior:contain;margin:0;padding:8px;list-style:none;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(15,21,34,.28);font-size:18px;font-weight:700;line-height:1.3;animation:fadeIn .15s ease both}
+[data-theme=dark] .numlist{border-color:var(--line2)}
+.numlist li{padding:8px 12px;border-radius:8px;overflow-wrap:anywhere}
+.numlist li.nu{background:var(--mark);color:var(--mark-ink)}
+.numlist.dicht{font-size:15px}.numlist.dicht li{padding:4px 10px}
 .playfoot{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:8px max(12px,calc((100% - 1000px)/2)) calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);z-index:6}
 .playfoot button svg.ico{vertical-align:-4px}
-.playfoot button{flex:1;min-width:0;min-height:46px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:10px;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:transform .15s}
+.playfoot button{flex:1;min-width:0;min-height:46px;border:0;background:var(--bg);color:var(--ink);border-radius:12px;padding:10px;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:transform .15s}
 .playfoot button:active{transform:scale(.98);background:var(--press);transition:none}
 .playfoot .pos{flex:none;color:var(--muted);font:800 16px/1 var(--head);font-variant-numeric:tabular-nums}
 .nthumb{width:44px;height:44px;border-radius:10px;flex:none;background:var(--brand-soft) center/cover no-repeat;color:var(--brand);font:800 13px/1 var(--head);display:flex;align-items:center;justify-content:center}
@@ -315,17 +323,22 @@ summary.muted{padding:11px 0}
 .pedaltest.ok{animation:pedalOk .6s var(--ease)}
 @keyframes pedalOk{0%{background:var(--good-bg);transform:scale(.97)}100%{background:var(--bg);transform:none}}
 /* playlist */
-.pl-item{display:flex;align-items:center;gap:4px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:8px;min-height:62px}
+.pl-item{display:flex;align-items:center;gap:4px;padding:4px 4px 4px 10px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:8px;min-height:62px}
 .pl-item .main{flex:1;min-width:0;cursor:pointer;padding:4px 4px 4px 6px}
 .pl-item .main .t{font-weight:700;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-item .main .s{font-size:14px;line-height:1.4;color:var(--muted)}
-.pl-item .ord{display:flex;flex-direction:column}
-.pl-item .ord button,.pl-item .x{border:0;background:transparent;color:var(--muted);font-size:14px;padding:3px 7px;border-radius:8px;min-width:40px;min-height:30px}
-.pl-item .x{min-height:48px}
-.pl-item .ord button:active,.pl-item .x:active{background:var(--press)}
-.pl-item.noteitem{border-left:5px solid var(--mark);padding-left:0}
+.pl-item .x{border:0;background:transparent;color:var(--muted);font-size:14px;padding:3px 7px;border-radius:8px;min-width:40px;min-height:48px}
+.pl-item .x:active{background:var(--press)}
+.pl-item.noteitem{border-left:5px solid var(--mark);padding-left:4px}
 .pl-item.skipitem .main .t{color:var(--muted)}
-.pl-sec{margin:18px 2px 8px}
+.pl-sec{margin:10px 2px 8px}
+/* verslepen: het vastgehouden lied ligt los, de andere schuiven opzij */
+.pl-w{display:flow-root;position:relative;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#items.sort .pl-w:not(.drag){transition:transform .18s var(--ease)}
+.pl-w.drag{z-index:4;cursor:grabbing}
+.pl-w.drag .pl-item{border-color:var(--brand);box-shadow:0 10px 26px rgba(15,21,34,.3);transform:scale(1.015)}
+#items.land{pointer-events:none}
+#items.land .pl-w.drag{transition:transform .16s var(--ease)}
 .afl{font-size:14px;color:var(--bad);margin-top:2px}
 .pl-item .x.afb{font-size:16px;opacity:.45;filter:grayscale(1)}
 .pl-item .x.afb.on{opacity:1;filter:none}
@@ -3332,9 +3345,9 @@ function openViewer(ctx) {
   if (Metro.el) Metro.forSong(song, afsTempo());
   cleanup.push(() => { if (Metro.song === song) { Metro.song = null; Metro.update(); } });
 
-  app.innerHTML = `<header class="top"><a class="icon plain" href="${back}" aria-label="Terug">${ico('back')}</a>
+  app.innerHTML = `<header class="top${pl ? ' play' : ''}"><a class="icon plain" href="${back}" aria-label="Terug">${ico('back')}</a>
     <h1>${song.number ? `<span style="color:var(--accent)">${esc(song.number)}</span> ` : ''}${esc(song.title)}<small>${esc(song.artist || (pl ? pl.name + ' · ' + niceDate(pl.date) : ''))}</small></h1>
-    <button class="icon" id="noteBtn" title="Post-it bij dit lied (typen of schrijven)" aria-label="Post-it">${ico('note')}</button><a class="icon" href="#/edit/${song.id}" title="Bewerken" aria-label="Bewerken">${ico('pencil')}</a></header>
+    ${pl ? NUMS_BTN : ''}<button class="icon" id="noteBtn" title="Post-it bij dit lied (typen of schrijven)" aria-label="Post-it">${ico('note')}</button><a class="icon" href="#/edit/${song.id}" title="Bewerken" aria-label="Bewerken">${ico('pencil')}</a></header>
     <div class="vbar" id="vbar"></div><div id="body"></div>
     ${pl ? `<div style="height:70px"></div><div class="playfoot"><button id="prev"></button><span class="pos">${ctx.index + 1} / ${pl.items.length}</span><button id="next"></button></div>` : ''}`;
 
@@ -3499,14 +3512,47 @@ function openViewer(ctx) {
   };
   const onKey = pedalHandler(pl ? goto : null, songEnd);
   document.addEventListener('keydown', onKey); cleanup.push(() => document.removeEventListener('keydown', onKey));
-  if (pl) swipeTurn(goto, () => vs.drawing);
+  if (pl) { swipeTurn(goto, () => vs.drawing); bindNums(pl, ctx.index); }
+}
+/* De knop Nummers in een playlist: even alle titels zien. Het lijstje gaat na 3 seconden vanzelf weg,
+   of als je de knop loslaat wanneer je hem langer ingedrukt houdt. */
+const NUMS_BTN = '<button class="btn sec" id="nums">Nummers</button>', NUMS_MS = 3000;
+function playTitles(pl) {
+  return pl.items.map((it, i) => {
+    if (it.type === 'note') return { i, t: /Dit lied staat \(nog\) niet in je liedboek/.test(it.text || '') ? it.text.split('\n')[0].trim() : '' }; // een lied dat nog ontbreekt hoort er wel bij, een gewone notitie niet
+    const s = songById(it.songId); return { i, t: s && mapOf(s) !== 'afspraken' ? s.title : '' };
+  }).filter(x => x.t);
+}
+function bindNums(pl, index) {
+  const btn = $('#nums'); let box = null, timer = 0, until = 0, held = false, touched = false;
+  const close = () => { clearTimeout(timer); box?.remove(); box = null; };
+  const later = () => { clearTimeout(timer); timer = setTimeout(close, Math.max(0, until - performance.now())); };
+  const show = () => {
+    close(); until = performance.now() + NUMS_MS;
+    const at = btn.getBoundingClientRect(), top = at.bottom + 10, room = Math.max(120, innerHeight - ($('.playfoot')?.offsetHeight || 0) - top - 10);
+    box = document.createElement('ul'); box.className = 'numlist'; box.id = 'numList'; box.setAttribute('role', 'status');
+    box.innerHTML = playTitles(pl).map(x => `<li${x.i === index ? ' class="nu" aria-current="true"' : ''}>${esc(x.t)}</li>`).join('') || '<li>Nog geen nummers</li>';
+    box.style.top = top + 'px'; box.style.maxHeight = room + 'px'; document.body.append(box);
+    if (box.scrollHeight > room) box.classList.add('dicht');
+    box.style.left = Math.max(12, at.right - box.offsetWidth) + 'px';
+    const nu = $('.nu', box); if (nu && box.scrollHeight > box.clientHeight) box.scrollTop = nu.offsetTop - box.clientHeight / 2;
+    box.onclick = close;
+  };
+  const up = () => { if (held) { held = false; later(); setTimeout(() => { touched = false; }, 500); } };
+  btn.onpointerdown = e => { if (e.button) return; held = touched = true; try { btn.setPointerCapture(e.pointerId); } catch { } show(); };
+  btn.onpointerup = btn.onpointercancel = up;
+  btn.onclick = () => { if (!touched) { show(); later(); } touched = false; }; // toetsenbord of voorleeshulp
+  btn.oncontextmenu = e => e.preventDefault(); // lang indrukken: geen menu van de tablet
+  const key = e => { if (e.key === 'Escape' && box) close(); };
+  document.addEventListener('keydown', key); window.addEventListener('blur', up);
+  cleanup.push(() => { close(); document.removeEventListener('keydown', key); window.removeEventListener('blur', up); });
 }
 // Opzij vegen om te bladeren. Niet in een venster, op de metronoom of de knoppenbalk, en niet bij in- en uitzoomen.
 function swipeTurn(goto, off = () => false) {
   let at = null;
   const ts = e => {
     const zoomed = (window.visualViewport?.scale || 1) > 1.05;
-    at = e.touches.length === 1 && !off() && !zoomed && !$('#modalBg') && !e.target.closest?.('.modal-bg,.metro,.vbar,input,textarea,select') ? e.touches[0] : null;
+    at = e.touches.length === 1 && !off() && !zoomed && !$('#modalBg') && !e.target.closest?.('.modal-bg,.metro,.vbar,#nums,input,textarea,select') ? e.touches[0] : null;
   };
   const te = e => {
     if (!at || off()) return;
@@ -3551,10 +3597,10 @@ function pedalHandler(goto, end = () => Infinity) {
 }
 function showNoteItem(pl, index) {
   const it = pl.items[index], gone = it.type !== 'note'; // gone: een lied dat er niet meer is
-  app.innerHTML = `<header class="top"><a class="icon plain" href="#/playlist/${pl.id}" aria-label="Terug">${ico('back')}</a><h1>${gone ? 'Niet gevonden' : 'Notitie'}<small>${esc(pl.name)} · ${esc(niceDate(pl.date))}</small></h1></header>
+  app.innerHTML = `<header class="top play"><a class="icon plain" href="#/playlist/${pl.id}" aria-label="Terug">${ico('back')}</a><h1>${gone ? 'Niet gevonden' : 'Notitie'}<small>${esc(pl.name)} · ${esc(niceDate(pl.date))}</small></h1>${NUMS_BTN}</header>
     ${it.afspraak ? `<div class="postwrap">${afsBlockHtml(it.afspraak)}</div>` : ''}<div class="notepage">${gone ? 'Dit lied bestaat niet meer.' : esc(it.text || '')}</div><div style="height:70px"></div>
     <div class="playfoot"><button id="prev" ${index === 0 ? 'disabled' : ''}>◀ Vorige</button><span class="pos">${index + 1} / ${pl.items.length}</span><button id="next" ${index >= pl.items.length - 1 ? 'disabled' : ''}>Volgende ▶</button></div>`;
-  bindAfsBlock(app, pl, index);
+  bindAfsBlock(app, pl, index); bindNums(pl, index);
   $('#prev').onclick = () => go(`#/play/${pl.id}/${index - 1}`);
   $('#next').onclick = () => go(`#/play/${pl.id}/${index + 1}`);
   const goto = d => (d > 0 ? $('#next') : $('#prev'))?.click(); // aan het begin en eind doet de knop niets
@@ -3795,6 +3841,77 @@ function sharePlaylist(pl) {
     catch (e) { if (e?.name !== 'AbortError') { console.warn(e); toast('Delen lukte niet: ' + (e?.message || e), 4000); } }
   };
 }
+/* Volgorde aanpassen: een regel (.pl-w) even vasthouden en dan slepen. Met een muis kan dat meteen,
+   met het toetsenbord met Alt + pijltje op een knop van die regel. move bewaart, draw tekent opnieuw. */
+function sortList(host, move, draw) {
+  const HOLD = 380, rows = () => $$('.pl-w', host);
+  let d = null, timer = 0, raf = 0, land = 0, mute = 0;
+  const place = () => {
+    const last = d.rows.length - 1, off = Math.max(d.top[0] - d.top[d.i] - 14, Math.min(d.top[last] + d.hs[last] - d.top[d.i] - d.h + 14, d.y + scrollY - d.y0));
+    const top = d.top[d.i] + off, bot = top + d.h; let to = d.i;
+    d.el.style.transform = `translateY(${off}px)`;
+    d.rows.forEach((el, k) => {
+      if (k === d.i) return;
+      const mid = d.top[k] + d.hs[k] / 2, down = k > d.i && bot > mid, up = k < d.i && top < mid;
+      if (down) to++; if (up) to--;
+      el.style.transform = down ? `translateY(${-d.h}px)` : up ? `translateY(${d.h}px)` : '';
+    });
+    d.to = to;
+  };
+  // Bij de boven- of onderrand schuift de lijst vanzelf mee
+  const tick = () => {
+    if (!d?.on) return;
+    const a = ($('.top')?.offsetHeight || 0) + 50, b = innerHeight - ($('nav.tabs')?.offsetHeight || 0) - 50;
+    const v = d.y < a ? (d.y - a) / 5 : d.y > b ? (d.y - b) / 5 : 0;
+    if (v) scrollBy(0, Math.max(-14, Math.min(14, v)));
+    place(); raf = requestAnimationFrame(tick);
+  };
+  const lift = () => {
+    clearTimeout(timer); if (!d || !d.el.isConnected) { d = null; return; }
+    d.rows = rows(); d.i = d.to = d.rows.indexOf(d.el); d.on = true;
+    d.top = d.rows.map(el => el.getBoundingClientRect().top + scrollY); d.hs = d.rows.map(el => el.offsetHeight); d.h = d.hs[d.i];
+    d.el.classList.add('drag'); host.classList.add('sort'); try { navigator.vibrate?.(15); } catch { }
+    tick();
+  };
+  const reset = () => { host.classList.remove('sort', 'land'); rows().forEach(el => { el.classList.remove('drag'); el.style.transform = ''; }); };
+  const end = keep => {
+    clearTimeout(timer); cancelAnimationFrame(raf); const q = d; d = null; if (!q?.on) return;
+    mute = performance.now() + 450; // de tik na het loslaten mag het lied niet openen
+    const to = keep ? q.to : q.i, sum = (a, b) => q.hs.slice(a, b).reduce((t, x) => t + x, 0);
+    if (!keep) q.rows.forEach(el => { if (el !== q.el) el.style.transform = ''; });
+    host.classList.add('land'); q.el.style.transform = `translateY(${to > q.i ? sum(q.i + 1, to + 1) : -sum(to, q.i)}px)`;
+    const saved = to !== q.i && move(q.i, to); // meteen bewaren, ook als je direct doorklikt
+    land = setTimeout(async () => { await saved; if (!host.isConnected) return; reset(); if (to !== q.i) draw(); }, 170);
+  };
+  host.addEventListener('pointerdown', e => {
+    if (d || e.button || !e.isPrimary || e.target.closest('button,a') || host.classList.contains('land')) return;
+    const el = e.target.closest('.pl-w'); if (!el || rows().length < 2) return;
+    d = { el, id: e.pointerId, mouse: e.pointerType === 'mouse', x: e.clientX, y: e.clientY, from: e.clientY, y0: e.clientY + scrollY };
+    timer = setTimeout(lift, HOLD);
+  });
+  const onMove = e => {
+    if (!d || e.pointerId !== d.id) return;
+    d.y = e.clientY; if (d.on) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.from) > (d.mouse ? 6 : 10)) { if (d.mouse) lift(); else { clearTimeout(timer); d = null; } } // vinger beweegt meteen: gewoon scrollen
+  };
+  const onUp = e => { if (d && e.pointerId === d.id) end(true); };
+  const off = e => { if (d && (e.pointerId === undefined || e.pointerId === d.id)) end(false); };
+  const key = e => { if (e.key === 'Escape' && d?.on) { e.preventDefault(); end(false); } };
+  host.addEventListener('touchmove', e => { if (d?.on && e.cancelable) e.preventDefault(); }, { passive: false }); // tijdens het slepen niet scrollen
+  host.addEventListener('contextmenu', e => { if (d) e.preventDefault(); });
+  host.addEventListener('click', e => { if (performance.now() < mute) { e.preventDefault(); e.stopPropagation(); } }, true);
+  host.addEventListener('keydown', async e => {
+    const step = e.altKey ? { ArrowUp: -1, ArrowDown: 1 }[e.key] : 0, el = step && e.target.closest('.pl-w'); if (!el || d) return;
+    e.preventDefault(); const i = rows().indexOf(el), n = $$('button', el).indexOf(e.target); if (!rows()[i + step]) return;
+    await move(i, i + step); if (!host.isConnected) return; draw(); $$('button', rows()[i + step])[n]?.focus();
+  });
+  const docs = { pointermove: onMove, pointerup: onUp, pointercancel: off, keydown: key };
+  for (const k in docs) document.addEventListener(k, docs[k]); window.addEventListener('blur', off);
+  cleanup.push(() => {
+    clearTimeout(timer); clearTimeout(land); cancelAnimationFrame(raf); d = null;
+    for (const k in docs) document.removeEventListener(k, docs[k]); window.removeEventListener('blur', off);
+  });
+}
 VIEWS.playlist = id => {
   const pl = S.playlists.find(p => p.id === id); if (!pl) return go('#/playlists');
   let removed = false; // na verwijderen niet meer opslaan, anders komt de playlist terug
@@ -3815,15 +3932,15 @@ VIEWS.playlist = id => {
       const afl = a?.skip ? '<div class="afl">🚫 niet meespelen</div>' : ''; // de rest van de afspraak staat boven het lied zelf
       const isDoc = it.type !== 'note' && mapOf(songById(it.songId) || {}) === 'afspraken'; // de liturgie zelf krijgt geen afspraak
       const afb = isDoc ? '' : `<button class="x afb${a ? ' on' : ''}" data-afs="${i}" aria-label="Afspraak" title="Afspraak bij dit lied">🎵</button>`;
-      if (it.type === 'note') return `${sec}<div class="pl-item noteitem"><div class="ord"><button data-up="${i}">▲</button><button data-dn="${i}">▼</button></div>
+      if (it.type === 'note') return `<div class="pl-w">${sec}<div class="pl-item noteitem">
         <div class="main" data-open="${i}"><div class="t">📝 Notitie</div><div class="s" style="white-space:pre-wrap">${esc((it.text || '').slice(0, 140))}</div>${afl}</div>
-        ${a ? afb : ''}<button class="x" data-edit="${i}" aria-label="Bewerken">${ico('pencil', 18)}</button><button class="x" data-rm="${i}" aria-label="Weghalen">${ico('close', 18)}</button></div>`;
+        ${a ? afb : ''}<button class="x" data-edit="${i}" aria-label="Bewerken">${ico('pencil', 18)}</button><button class="x" data-rm="${i}" aria-label="Weghalen">${ico('close', 18)}</button></div></div>`;
       const s = songById(it.songId); const k = s ? songKey(s) : '';
       const key = k ? keyAfter(k, it.transpose || 0) : (it.transpose ? (it.transpose > 0 ? '+' : '') + it.transpose : '');
-      return `${sec}<div class="pl-item${a?.skip ? ' skipitem' : ''}"><div class="ord"><button data-up="${i}">▲</button><button data-dn="${i}">▼</button></div>
+      return `<div class="pl-w">${sec}<div class="pl-item${a?.skip ? ' skipitem' : ''}">
         <span class="num ${s?.number ? '' : 'empty'}">${esc(s?.number || '')}</span>
         <div class="main" data-open="${i}"><div class="t">${esc(s?.title || '(verwijderd lied)')}</div><div class="s">${key ? 'Toon ' + esc(key) : '&nbsp;'}${it.transpose ? ` <span class="muted">(${it.transpose > 0 ? '+' : ''}${it.transpose})</span>` : ''}${a?.bpm || s?.tempo ? ' · ♩ ' + esc(a?.bpm || s.tempo) : ''}</div>${afl}</div>
-        ${afb}<button class="x" data-rm="${i}" aria-label="Weghalen">${ico('close', 18)}</button></div>`;
+        ${afb}<button class="x" data-rm="${i}" aria-label="Weghalen">${ico('close', 18)}</button></div></div>`;
     }).join('') || '<div class="empty-state">Nog leeg. Voeg liederen toe met <b>＋ Liederen</b>.</div>';
     $('#start').disabled = !pl.items.length;
     $$('[data-open]').forEach(el => el.onclick = () => go(`#/play/${pl.id}/${el.dataset.open}`));
@@ -3833,13 +3950,12 @@ VIEWS.playlist = id => {
       if (lost.length && !await confirmBox('Uit de playlist halen?', `Dan ${lost.length > 1 ? 'zijn' : 'is'} ook ${lost.join(' en ')} weg.`, 'Weghalen')) return;
       pl.items = pl.items.filter(x => x !== it); await savePlaylist(pl); draw();
     });
-    $$('[data-up]').forEach(b => b.onclick = async () => { const i = +b.dataset.up; if (i > 0) { [pl.items[i - 1], pl.items[i]] = [pl.items[i], pl.items[i - 1]]; await savePlaylist(pl); draw(); } });
-    $$('[data-dn]').forEach(b => b.onclick = async () => { const i = +b.dataset.dn; if (i < pl.items.length - 1) { [pl.items[i + 1], pl.items[i]] = [pl.items[i], pl.items[i + 1]]; await savePlaylist(pl); draw(); } });
     $$('[data-edit]').forEach(b => b.onclick = () => noteItemDialog(+b.dataset.edit));
     $$('[data-afs]').forEach(b => b.onclick = () => afspraakDialog(pl, +b.dataset.afs, draw));
     const d = pl.afsDoc && songById(pl.afsDoc.id);
     $('#afsInfo').innerHTML = d ? `<p class="pmsg" style="margin:0 0 10px">🎵 Afspraken uit <a href="#/song/${d.id}" style="color:var(--accent)">${esc(d.title)}</a> · ingelezen ${esc(new Date(pl.afsDoc.at).toLocaleString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}. Nieuwe versie na de oefenavond? Tik op <b>🎵 Afspraken inlezen</b>.</p>` : '';
   };
+  sortList($('#items'), async (from, to) => { pl.items.splice(to, 0, ...pl.items.splice(from, 1)); await savePlaylist(pl); }, draw);
   const noteItemDialog = idx => {
     const cur = idx >= 0 ? pl.items[idx] : null;
     const m = modal(`<h2>Notitie in playlist</h2><p class="muted" style="margin-top:0">Komt als eigen pagina tussen de liederen, bijv. “Gebed – daarna direct inzetten”.</p>
@@ -3936,9 +4052,10 @@ const MANUAL = [
   ['📋', 'Playlists', `<ul>
     <li>Ga naar <b>Playlists</b> en tik op <b>＋</b>. Geef de playlist een naam en een datum.</li>
     <li>Voeg liederen toe met <b>＋ Liederen</b>, en losse tekst met <b>＋ Notitie</b>.</li>
-    <li>Met ▲ ▼ zet je de volgorde goed.</li>
+    <li>De volgorde aanpassen? Houd een lied even vast en <b>sleep</b> het omhoog of omlaag. Met een toetsenbord: Alt + ↑ of ↓.</li>
     <li>Elk lied onthoudt in de playlist <b>zijn eigen toonsoort</b>. Het lied zelf verandert niet.</li>
     <li>Tik op <b>Start</b> om te spelen. Onderin staan het vorige en het volgende lied: tik erop om te bladeren. Het kan ook door opzij te vegen, of met een bladerpedaal (zie hieronder).</li>
+    <li>Even zien wat er nog komt? Tik bovenin op <b>Nummers</b>. Je ziet dan 3 seconden alle titels. Houd de knop ingedrukt om ze langer te zien.</li>
     <li>Met de deelknop stuur je de lijst via WhatsApp of e-mail. De bladmuziek kan ook mee.</li>
     <li>Playlist weg? Veeg hem naar links en tik op <b>Verwijderen</b>.</li></ul>`],
   ['🎵', 'Muzikale afspraken en liturgie', `<ul>
