@@ -117,6 +117,9 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:3px solid var(
 .chips select{width:auto;min-height:38px;margin-left:auto;padding:7px 32px 7px 14px;font-size:14px;border-radius:999px}
 .chips.scroll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:-5px -16px;padding:5px 16px;scroll-padding:0 16px}
 .chips.scroll::-webkit-scrollbar{display:none}
+#kchips{margin-top:3px}
+@media(min-width:700px){.toolbar #kchips{margin-top:8px}}
+.list>h3.kh{text-transform:none;letter-spacing:0;font-size:15px!important}
 @media(min-width:700px){.toolbar .chips.scroll{flex-wrap:wrap;overflow:visible;margin:0;padding:0}}
 /* lijsten: elke regel een eigen kaartje */
 .list{max-width:900px;margin:0 auto;padding:8px 16px 28px}
@@ -710,7 +713,7 @@ const NORM = {
   },
 };
 const okRec = x => x && typeof x === 'object' && x.id != null;
-const ui = { q: '', filter: 'alle', sort: 'titel', nq: '' };
+const ui = { q: '', filter: 'alle', sort: 'titel', key: '', nq: '' };
 const DEFAULT_SETTINGS = { theme: 'auto', accidentals: 'auto', font: Math.min(screen.width, screen.height) <= 600 ? 18 : 20, speed: 3, finger: 'auto', metroVol: 0.7, zang: false, ink: { tool: 'pen', color: 0, size: 1 }, pedal: true, pedalMode: 'page', instrument: 'gitaar' };
 /* Instellingen in een backup. Alleen wat hier staat gaat mee en komt terug, en alleen met een waarde die de app kent:
    een beschadigd of zelfgemaakt bestand kan de app dus niet stukmaken. Wat bij het apparaat hoort (pen gezien, datum van
@@ -872,6 +875,11 @@ function firstChord(text) {
 // "72" wordt "72 bpm"; een tempo in woorden blijft zoals het is
 function bpmText(t) { t = String(t || '').trim(); const m = t.match(/^(\d+(?:[.,]\d+)?)\s*(?:bpm)?$/i); if (!m) return t; const n = Math.round(parseFloat(m[1].replace(',', '.'))); return n ? n + ' bpm' : ''; }
 function songKey(song) { return keyFromChord(song.key) || keyFromChord(firstChord(song.content)); }
+// Volgorde op toonsoort: C, Cm, C#, C#m … Bm. C# en Db klinken gelijk en krijgen hetzelfde nummer. Geen toonsoort (of een document met afspraken): 99
+function keyRank(song) {
+  const k = mapOf(song) === 'afspraken' ? '' : songKey(song), i = NOTE_IDX[k.replace(/m$/, '')];
+  return i === undefined ? 99 : i * 2 + (k.endsWith('m') ? 1 : 0);
+}
 function useFlat(key, text) {
   const a = S.settings.accidentals; if (a === '#') return false; if (a === 'b') return true;
   if (key) return FLAT_KEYS.has(key);
@@ -3040,6 +3048,7 @@ window.addEventListener('unhandledrejection', e => softError(e.reason));
 /* ---------- Liederen ---------- */
 function sortedSongs(list) {
   const by = ui.sort;
+  if (by === 'toon') return list.map(s => [keyRank(s), s]).sort((a, b) => a[0] - b[0] || a[1].title.localeCompare(b[1].title, 'nl')).map(x => x[1]);
   return [...list].sort((a, b) => {
     if (by === 'nummer') return (parseInt(a.number) || 1e9) - (parseInt(b.number) || 1e9) || a.title.localeCompare(b.title, 'nl');
     if (by === 'recent') return (b.updated || 0) - (a.updated || 0);
@@ -3099,8 +3108,8 @@ VIEWS.songs = () => {
   ui.filter = OLD_BANK[ui.filter] || ui.filter; if (!F[ui.filter]) ui.filter = 'alle';
   app.innerHTML = `<header class="top root"><h1>Liederen <small>${S.songs.length} in je bibliotheek</small></h1><button class="icon" id="metroTop" title="Metronoom" aria-label="Metronoom">${METRO_ICON}</button><a class="icon" id="chordTop" href="#/chords" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek"><span class="chordico">${chordIco()}</span></a><button class="icon" id="impTop" title="Bestanden toevoegen" aria-label="Bestanden toevoegen">${ico('import')}</button><button class="icon" id="fab" title="${ui.filter === 'lists' ? 'Nieuwe playlist' : 'Lied toevoegen'}" aria-label="Toevoegen">${ico('plus')}</button></header>
   <div class="toolbar"><div class="srow"><input type="search" id="q" placeholder="Zoek op titel, nummer of tekst" value="${esc(ui.q)}">
-  <select id="sort" aria-label="Sorteren"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option></select></div>
-  <div class="chips scroll" id="fchips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}</div></div>
+  <select id="sort" aria-label="Sorteren"><option value="titel">A–Z</option><option value="nummer">Nummer</option><option value="recent">Recent</option><option value="toon">Toonsoort</option></select></div>
+  <div class="chips scroll" id="fchips">${Object.keys(F).map(f => `<button class="chip ${ui.filter === f ? 'on' : ''}" data-f="${f}">${F[f]}</button>`).join('')}</div><div class="chips scroll" id="kchips" role="group" aria-label="Toonsoort" hidden></div></div>
   ${backupDue() ? `<div class="toolbar" id="bkHint" style="padding-top:0"><div class="card hint" style="margin:0"><b>Tijd voor een backup</b><p style="margin:4px 0 10px;font-size:15px">${lastBackup() ? 'Je laatste backup is van ' + new Date(lastBackup()).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' }) + '.' : 'Je hebt nog geen backup gemaakt.'} Alles staat alleen op dit apparaat. Gaat het stuk of kwijt, dan zet je met een backup alles zo terug.</p><div class="row-actions" style="margin-top:0"><button class="btn" id="bkNow">Backup maken</button><button class="btn sec" id="bkLater">Later</button></div></div></div>` : ''}
   <div id="list" class="list"></div>`;
   $('#sort').value = ui.sort;
@@ -3108,17 +3117,31 @@ VIEWS.songs = () => {
   { const fc = $('#fchips'), on = $('.chip.on', fc); fc.scrollLeft = ui.chipX || 0; if (on && (on.offsetLeft + on.offsetWidth > fc.scrollLeft + fc.clientWidth || on.offsetLeft < fc.scrollLeft)) fc.scrollLeft = on.offsetLeft - 16; }
   if (ui.filter === 'lists') { $('#sort').hidden = true; $('#q').placeholder = 'Zoek een playlist…'; }
   let swipe = null;
+  const keyName = set => [...set].sort().join(' / '); // "C# / Db" als beide schrijfwijzen voorkomen
   const draw = () => {
     swipe?.reset();
     const q = fold(ui.q).trim();
     if (ui.filter === 'lists') { $('#list').innerHTML = playlistsHtml(q); return; }
     const f = ui.filter;
     let list = S.songs.filter(s => inBank(s, f));
+    const byKey = ui.sort === 'toon', ranks = new Map(), names = {}, kc = $('#kchips');
+    kc.hidden = !byKey;
+    if (byKey) { // rij met de toonsoorten die in deze map voorkomen
+      for (const s of list) { const n = keyRank(s); ranks.set(s, n); (names[n] ||= new Set()).add(n === 99 ? 'Geen toonsoort' : songKey(s)); }
+      if (!names[ui.key]) ui.key = '';
+      const x = kc.scrollLeft;
+      kc.innerHTML = [['', 'Alle tonen'], ...Object.keys(names).map(Number).sort((a, b) => a - b).map(n => [n, keyName(names[n])])]
+        .map(([n, t]) => `<button class="chip ${String(ui.key) === String(n) ? 'on' : ''}" aria-pressed="${String(ui.key) === String(n)}" data-key="${n}">${esc(t)}</button>`).join('');
+      kc.scrollLeft = x;
+      if (ui.key !== '') list = list.filter(s => String(ranks.get(s)) === ui.key);
+    }
     if (q) list = list.filter(s => songFold(s).includes(q));
     list = sortedSongs(list);
+    let last = null;
     $('#list').innerHTML = list.map(s => {
+      const n = byKey && ui.key === '' ? ranks.get(s) : null, head = n !== last ? `<h3 class="kh">${esc(keyName(names[n]))}</h3>` : ''; last = n; // kopje per toonsoort
       const sub = [hit(s.artist, q), hit(s.tags, q)].filter(Boolean).join(' · '), doc = mapOf(s) === 'afspraken', key = doc ? '' : songKey(s), bpm = doc ? '' : bpmText(s.tempo); // tweede regel alleen als er iets te melden is
-      return `<div class="swipe" data-id="${s.id}"><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${hit(s.number, q)}</span>
+      return head + `<div class="swipe" data-id="${s.id}"><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${hit(s.number, q)}</span>
       <div class="main"><div class="t">${hit(s.title || '(zonder titel)', q)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>
       ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${bpm ? `<span class="tag">${esc(bpm)}</span>` : ''}${key ? `<span class="tag key" title="Toonsoort">${esc(key)}</span>` : ''}</a></div>`;
     }).join('')
@@ -3126,7 +3149,8 @@ VIEWS.songs = () => {
   };
   $('#q').oninput = e => { ui.q = e.target.value; draw(); };
   $$('[data-f]').forEach(b => b.onclick = () => { ui.chipX = $('#fchips').scrollLeft; ui.filter = b.dataset.f; VIEWS.songs(); });
-  $('#sort').onchange = e => { ui.sort = e.target.value; draw(); };
+  $('#sort').onchange = e => { ui.sort = e.target.value; ui.key = ''; draw(); };
+  $('#kchips').onclick = e => { const b = e.target.closest('[data-key]'); if (b) { ui.key = b.dataset.key; draw(); } };
   $('#fab').onclick = ui.filter === 'lists' ? newPlaylistDialog : addMenu; $('#impTop').onclick = pickAndImport; $('#metroTop').onclick = () => Metro.open(null);
 
   // Een lied of playlist naar links vegen: de knop Verwijderen komt tevoorschijn
@@ -4055,7 +4079,7 @@ const MANUAL = [
     <li>Zoek op titel, nummer, artiest, label of een stukje tekst.</li>
     <li>Hoofdletters en accenten maken bij het zoeken niet uit: <i>elan</i> vindt ook <i>Élan</i>.</li>
     <li>Met de knoppen bovenin kies je een map, bijv. <b>Opwekking Akkoorden</b>.</li>
-    <li>Sorteren kan op <b>A–Z</b>, <b>Nummer</b> of <b>Recent</b>.</li>
+    <li>Sorteren kan op <b>A–Z</b>, <b>Nummer</b>, <b>Recent</b> of <b>Toonsoort</b>. Kies je Toonsoort, dan verschijnt er een rij met tonen: tik op bijvoorbeeld <b>G</b> en je ziet alleen de liederen in G.</li>
     <li>Wil je sommige mappen niet zien? <b>Meer → Mappen op het beginscherm</b>. Er wordt niets verwijderd.</li>
     <li>Lied weg? Veeg het naar links en tik op <b>Verwijderen</b>.</li></ul>`],
   ['🎵', 'Een lied spelen', `<p>Bovenin een lied staat een balk met knoppen. Op een telefoon kun je die balk opzij schuiven.</p><ul>
