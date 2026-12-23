@@ -1,8 +1,8 @@
 // Liedboek service worker: maakt de app offline bruikbaar en ontvangt gedeelde bestanden
-const CACHE = 'liedboek-v58';
+const CACHE = 'liedboek-v59';
 const SHELL = [
   './', './index.html', './manifest.json', './chords.json',
-  './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
+  './icon.svg', './icoon-noot-192.png', './icoon-noot-512.png', './icoon-noot-maskable-512.png', './apple-touch-icon.png',
   './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/inter-latin.woff2',
   './vendor/bricolage.woff2', './vendor/bricolage-ext.woff2', './vendor/atkinson-400.woff2', './vendor/atkinson-700.woff2', './vendor/atkinson-400-italic.woff2',
   './vendor/atkinson-ext-400.woff2', './vendor/atkinson-ext-700.woff2',
