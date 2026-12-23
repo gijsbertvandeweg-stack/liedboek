@@ -618,6 +618,8 @@ const DRIVE_SAVE = 'Open de app van <b>Google Drive</b>, tik bij het bestand op 
 const PICK_KEY = 'liedboek-kiezer'; // 'gewoon' = op dit apparaat werkt de andere bestandskiezer beter
 const plainPicker = () => { try { return localStorage.getItem(PICK_KEY) === 'gewoon'; } catch { return false; } };
 // Zo kom je in de bestandskiezer van dit apparaat bij Google Drive, OneDrive en je eigen bestanden
+// Op een iPhone of iPad kan een webapp niet in het deelmenu staan: het bestand gaat dan via de app Bestanden
+const APPLE_SAVE = 'open het bestand en tik op de <b>deelknop</b>. Scrol naar beneden en kies <b>Bewaar in Bestanden → Op mijn ' + (DEVICE === 'ipad' ? 'iPad' : 'iPhone') + '</b>. Tik daarna in Liedboek bij <b>Liederen</b> op <b>＋ → Bestanden kiezen</b> en kies het daar.';
 const PICK_FROM = 'Google Drive, OneDrive of ' + ({ iphone: 'je telefoon', ipad: 'je iPad', android: 'dit apparaat', windows: 'de Verkenner', mac: 'de Finder' }[DEVICE] || 'je computer');
 const PICK_HOW = APPLE_TOUCH ? 'Tik op <b>Kies bestand</b> en dan op <b>Blader</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
   : ANDROID ? 'Tik op <b>☰</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
@@ -4228,9 +4230,9 @@ const MANUAL = [
     <li><b>Van een internetadres:</b> voor muziek op een server of website, bijv. Strato. Vul het adres in en download daar een lied of een hele map. Ga terug naar Liedboek: daar staat de knop <b>Gedownloade bestanden kiezen</b> klaar. Een map wordt een <b>zip-bestand</b>: niet uitpakken, dat doet Liedboek zelf. Liedboek onthoudt het adres. Weg ermee? Tik op de prullenbak.</li>
     <li><b>Tekst met akkoorden plakken:</b> kopieer een lied (bijv. uit de Opwekking-app) en plak het. Zelf een lied typen kan ook: <b>＋ → Nieuw lied typen</b>.</li>
     <li><b>Nieuwe liederen van Opwekking?</b> Koop ze via <b>Meer → Naar Opwekking-shop</b> en kies de download bij <b>Bestanden kiezen</b>.</li>
-    <li><b>Uit WhatsApp of e-mail:</b> houd het bestand ingedrukt → <b>Delen</b> → <b>Liedboek</b>.</li>
+    ${APPLE_TOUCH ? `<li><b>Uit WhatsApp of e-mail:</b> ${APPLE_SAVE} Liedboek staat niet in de lijst met apps: Apple laat daar alleen apps uit de App Store toe.</li>` : `<li><b>Uit WhatsApp of e-mail:</b> houd het bestand ingedrukt → <b>Delen</b> → <b>Liedboek</b>.</li>
     <li><b>Uit de bestandsverkenner van je tablet:</b> selecteer de liederen of het zip-bestand → <b>Delen</b> → <b>Liedboek</b> (als de app geïnstalleerd is).</li>
-    <li><b>Uit Adobe Acrobat op je Android-tablet:</b> tik bovenin op de <b>deelknop</b> en kies <b>Liedboek</b>. Vraagt Acrobat iets? Deel het bestand zelf, geen link. Bij het opslaan van een kopie staat Liedboek er niet tussen: daar toont Acrobat alleen opslagplekken.</li>
+    <li><b>Uit Adobe Acrobat op je Android-tablet:</b> tik bovenin op de <b>deelknop</b> en kies <b>Liedboek</b>. Vraagt Acrobat iets? Deel het bestand zelf, geen link. Bij het opslaan van een kopie staat Liedboek er niet tussen: daar toont Acrobat alleen opslagplekken.</li>`}
     <li>Daarna kies je de map: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, OTH (Op toon hoogte) of Muzikale afspraken. Alles wat je tegelijk toevoegt, komt in die map. Staat <b>Automatisch</b> erbij? Dan verdeelt de app ze zelf.</li>
     <li><b>Meteen in een playlist?</b> Kies bij <b>Ook in een playlist?</b> voor <b>＋ Nieuwe playlist</b>, of voor een playlist die je al hebt. Kies je niets, dan komt het alleen in Liedboek. Meer hierover bij <i>Playlists</i>.</li>
     <li>Bestanden die er al in staan, slaat de app over. Op een computer kun je bestanden ook in het venster slepen.</li>
@@ -5379,7 +5381,7 @@ VIEWS.more = async () => {
       <div class="row-actions"><button class="btn" id="bExp">Backup downloaden</button><button class="btn sec" id="bImp">Backup terugzetten</button></div>
       <p class="muted" id="stats" style="font-size:13px;margin-bottom:0"></p></div>
     <div class="card"><h3>💡 Tips</h3><ul style="margin:0;padding-left:20px">
-      <li>PDF uit WhatsApp of e-mail? Houd het bericht ingedrukt, kies <b>Delen</b> (niet <i>Openen met</i>) en dan <b>Liedboek</b>. Daarna kies je de map en eventueel een playlist.</li>
+      <li>PDF uit WhatsApp of e-mail? ${APPLE_TOUCH ? APPLE_SAVE[0].toUpperCase() + APPLE_SAVE.slice(1) : 'Houd het bericht ingedrukt, kies <b>Delen</b> (niet <i>Openen met</i>) en dan <b>Liedboek</b>.'} Daarna kies je de map en eventueel een playlist.</li>
       <li>Eén PDF met meerdere liederen? Vink bij toevoegen <b>Hier staan meerdere liederen in</b> aan, of open hem, tik op het potlood (Bewerken) en dan op <b>Opknippen in losse liederen</b>.</li>
       <li>Tik in een lied op een akkoord om te zien hoe je het speelt.</li>
       <li>✍️ in een lied: schrijf met je S Pen op het blad. De knop op de pen is de gum.</li>
