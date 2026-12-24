@@ -2076,7 +2076,7 @@ async function pdfToText(buf, range, plain = false) {
   await loadPdfJs();
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
   // bij veel PDF's achter elkaar moet elk document weer worden vrijgegeven, anders loopt het geheugen vol
-  try { const [a, b] = clampRange(range, pdf.numPages); return await pdfDocText(pdf, a, b, plain); } finally { pdf.destroy(); }
+  try { const [a, b] = clampRange(range, pdf.numPages); return (!range && await pdfOwnText(pdf)) || await pdfDocText(pdf, a, b, plain); } finally { pdf.destroy(); }
 }
 // Eén regel uit een gewoon document (liturgie, afspraken). Sommige PDF's knippen woorden in losse stukjes ("Op" + "w 5" + "42 God").
 // Hier telt daarom de echte afstand: stukjes die elkaar raken horen bij hetzelfde woord, een groot gat is een nieuwe kolom (3 of meer spaties).
@@ -4109,6 +4109,74 @@ function playlistText(pl) {
   const lines = songs.map((s, i) => `${i + 1}. ${s.number ? 'Opw ' + s.number + ' – ' : ''}${s.title || '?'}`);
   return `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}\n\n${lines.join('\n')}`.trim();
 }
+/* ---------- Tekst als PDF ----------
+   Een eenvoudige PDF, op het apparaat zelf gemaakt. De tekst staat er ook letterlijk in (LiedboekTekst), want op papier worden lange
+   regels afgebroken en vallen emoji weg. Zo leest de app hem later precies terug. Elk ander programma ziet gewoon een PDF met tekst. */
+const AFS_SIGN = 'Gemaakt met Liedboek';
+const PDF_W = '278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584'.split(' ').map(Number); // Helvetica, vanaf de spatie
+const PDF_WB = '278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 280 389 584'.split(' ').map(Number); // vet
+const PDF_CP = '€\0‚ƒ„…†‡ˆ‰Š‹Œ\0Ž\0\0‘’“”•–—˜™š›œ\0žŸ', PDF_CPW = { '–': 556, '—': 1000, '…': 1000, '™': 1000, '‰': 1000, '•': 350, '‘': 222, '’': 222, '‚': 222, '“': 333, '”': 333, '„': 333, '·': 278, 'Œ': 1000, 'œ': 944, '→': 1000 };
+const pdfCode = c => { const n = c.charCodeAt(0), k = PDF_CP.indexOf(c); return n >= 32 && n < 127 || n >= 160 && n < 256 ? n : k >= 0 && n ? 128 + k : 0; };
+// Alleen tekens die in het lettertype zitten. De pijl → tekenen we zelf, de rest (emoji) valt weg.
+const pdfClean = t => [...String(t).normalize('NFC').replace(/\t/g, '    ').replace(/[♯]/g, '#').replace(/[♭]/g, 'b').replace(/[⇒➔➜➡]/g, '→').replace(/[‐‑−]/g, '-').replace(/[\u2000-\u200a\u202f]/g, ' ')]
+  .map(c => c === '→' || pdfCode(c) ? c : (b => b !== c && pdfCode(b) ? b : '')(c.normalize('NFD')[0])).join('');
+const pdfWidth = (t, size, bold) => { let w = 0; for (const c of t) { const n = (PDF_CPW[c] ? c : c.normalize('NFD')[0]).charCodeAt(0) - 32; w += PDF_CPW[c] || (bold ? PDF_WB : PDF_W)[n] || 556; } return w * size / 1000; };
+function textPdf(text, title) {
+  text = String(text).replace(/\r/g, '').replace(/\s+$/, ''); if (!text.split('\n').includes(AFS_SIGN)) text += '\n\n' + AFS_SIGN;
+  const L = text.split('\n'), M = 50, TOP = 842 - 56, BOTTOM = 50, WIDTH = 595 - 2 * M;
+  const heads = new Set(afsOwnHeads(L)), secs = new Set([...heads].map(i => i - 1).filter(i => i > 0 && L[i].trim() && !L[i - 1].trim()));
+  const wrap = (t, size, bold) => {
+    const out = []; let cur = '';
+    for (let w of pdfClean(t).replace(/\s+$/, '').replace(/^ (?=\S)/, '').split(/(?<= )/)) {
+      if (cur.trim() && pdfWidth((cur + w).trimEnd(), size, bold) > WIDTH) { out.push(cur.trimEnd()); cur = ''; }
+      while (pdfWidth(w.trimEnd(), size, bold) > WIDTH) { let n = 1; while (pdfWidth(w.slice(0, n + 1), size, bold) <= WIDTH) n++; out.push(w.slice(0, n)); w = w.slice(n); } // een heel lang woord
+      cur += w;
+    }
+    out.push(cur); return out;
+  };
+  // blokken tussen lege regels blijven zo mogelijk bij elkaar op één pagina
+  const groups = [[]];
+  L.forEach((l, i) => {
+    if (!l.trim()) { if (groups.at(-1).length) groups.push([]); return; }
+    const st = i === 0 ? { s: 18, h: 24, b: 1 } : heads.has(i) ? { s: 12.5, h: 18, b: 1 } : secs.has(i) ? { s: 10, h: 16, b: 1, g: 1 } : { s: 11, h: 15.5, g: l === AFS_SIGN };
+    wrap(l, st.s, st.b).forEach(t => groups.at(-1).push({ ...st, t }));
+  });
+  const pages = [[]]; let y = TOP;
+  for (const g of groups) {
+    if (!g.length) continue;
+    const h = g.reduce((a, x) => a + x.h, 0);
+    if (y < TOP) { y -= 16; if (y - h < BOTTOM && h <= TOP - BOTTOM) { pages.push([]); y = TOP; } }
+    for (const x of g) { if (y - x.h < BOTTOM) { pages.push([]); y = TOP; } y -= x.h; pages.at(-1).push({ ...x, y }); }
+  }
+  const str = t => '(' + [...t].map(c => { const n = pdfCode(c); return c === '(' || c === ')' || c === '\\' ? '\\' + c : n > 126 ? '\\' + n.toString(8) : c; }).join('') + ')';
+  const hex = t => { let h = 'FEFF'; for (let i = 0; i < t.length; i++) h += t.charCodeAt(i).toString(16).padStart(4, '0'); return `<${h}>`; };
+  const draw = p => p.map(x => `BT ${x.g ? '.4 .43 .5' : '.08 .13 .24'} rg 1 0 0 1 ${M} ${x.y.toFixed(1)} Tm ` + x.t.split(/(→)/).filter(Boolean).map(t => t === '→' ? `/F3 ${x.s} Tf (a) Tj` : `/${x.b ? 'F2' : 'F1'} ${x.s} Tf ${str(t)} Tj`).join(' ') + ' ET').join('\n');
+  const stream = t => `<< /Length ${t.length} >>\nstream\n${t}\nendstream`;
+  const font = n => `<< /Type /Font /Subtype /Type1 /BaseFont /${n} /Encoding /WinAnsiEncoding >>`;
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${9 + i * 2} 0 R`).join(' ')}] >>`, font('Helvetica'), font('Helvetica-Bold'),
+    '<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [.001 0 0 .001 0 0] /CharProcs << /arrow 6 0 R >> /Encoding << /Type /Encoding /Differences [97 /arrow] >> /FirstChar 97 /LastChar 97 /Widths [1000] /Resources << >> /ToUnicode 7 0 R >>',
+    stream('1000 0 60 60 940 540 d1\n60 270 m 700 270 l 700 120 l 940 300 l 700 480 l 700 330 l 60 330 l h f'),
+    stream('/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Pijl def /CMapType 2 def\n1 begincodespacerange <00> <FF> endcodespacerange\n1 beginbfchar <61> <2192> endbfchar\nendcmap end end'),
+    `<< /Title ${hex(title)} /Creator (Liedboek) /LiedboekTekst ${hex(text)} >>`,
+    ...pages.flatMap((p, i) => [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents ${10 + i * 2} 0 R >>`, stream(draw(p))])];
+  let out = '%PDF-1.4\n'; const at = [];
+  objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 8 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return new Blob([out], { type: 'application/pdf' }); // alleen gewone tekens, dus elk teken is één byte
+}
+// De letterlijke tekst uit een PDF van Liedboek. Is het blad daarna in een ander programma aangepast, dan telt wat er op het blad staat.
+async function pdfOwnText(pdf) {
+  const t = (await pdf.getMetadata().catch(() => null))?.info?.Custom?.LiedboekTekst; if (typeof t !== 'string' || !t.trim()) return '';
+  const bare = x => x.normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, ''); let seen = '';
+  for (let p = 1; p <= pdf.numPages; p++) seen += (await (await pdf.getPage(p)).getTextContent()).items.map(i => i.str || '').join('');
+  return bare(seen) === bare(pdfClean(t)) ? t : '';
+}
+function savePdf(file) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast('PDF opgeslagen bij je downloads ✔', 3500);
+}
+
 // De deelknoppen onder een tekstvak (#shTxt): voor de playlist zelf en voor alle afspraken
 const shareBtns = () => `<div class="row-actions">
     <a class="btn wa" id="shWa" target="_blank" rel="noopener">💬 WhatsApp</a>
@@ -4138,11 +4206,11 @@ function afsprakenOverzicht(pl, postits) {
     const a = afsFields(it?.afspraak), s = it && it.type !== 'note' ? songById(it.songId) : null;
     if (s ? mapOf(s) === 'afspraken' : !a) continue; // de liturgie zelf en losse notities horen er niet bij
     const title = s ? `${s.number ? 'Opw ' + s.number + ' – ' : ''}${s.title || '?'}` : (it.text || '').trim().split('\n')[0] || '(verwijderd lied)';
-    const body = [a && afsSummary({ ...a, key: a.key && 'Toon ' + a.key }), a?.text.trim(), postits && s && (s.notes || '').trim()].filter(Boolean);
+    const body = [a && afsSummary({ ...a, key: a.key && 'Toon ' + a.key, form: a.form && !a.key && !a.bpm && !a.skip ? 'Volgorde: ' + a.form : a.form }), a?.text.trim(), postits && s && (s.notes || '').trim()].filter(Boolean);
     if (body.length) met++; else zonder++;
     parts.push((a?.section ? a.section + '\n' : '') + [`${++n}. ${title}`, ...body].join('\n'));
   }
-  return { met, zonder, text: `Muzikale afspraken\n${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}\n\n${parts.join('\n\n')}` };
+  return { met, zonder, text: `${/^muzikale afspraken/i.test(pl.name) ? '' : 'Muzikale afspraken\n'}${pl.name}${pl.date && litDate(pl.name) !== pl.date ? ' – ' + niceDate(pl.date) : ''}\n\n${parts.join('\n\n')}` };
 }
 function shareAfspraken(pl) {
   const songs = pl.items.filter(it => it && it.type !== 'note').map(it => songById(it.songId)).filter(s => s && mapOf(s) !== 'afspraken');
@@ -4150,14 +4218,26 @@ function shareAfspraken(pl) {
   if (!afsprakenOverzicht(pl, true).met) return toast(drawn ? 'Er zijn alleen geschreven post-its. Die kunnen niet als tekst mee. Tik bij een lied op 🎵 om de afspraak te typen.' : 'Nog geen afspraken. Tik bij een lied op 🎵 om ze in te vullen.', 5000);
   let o = afsprakenOverzicht(pl, typed);
   const info = () => o.zonder ? `Bij ${nLied(o.zonder)} staat nog geen afspraak.` : 'Bij elk lied staat een afspraak.';
+  // 'Muzikale afspraken' in de naam: dan staat bij het toevoegen de goede map al klaar
+  const name = `${/^muzikale afspraken/i.test(pl.name) ? '' : 'Muzikale afspraken '}${pl.name}${pl.date && litDate(pl.name) !== pl.date ? ' – ' + niceDate(pl.date) : ''}`;
+  const fname = name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) + '.pdf';
+  let canPdf = false; try { canPdf = !!navigator.canShare?.({ files: [new File(['%PDF'], fname, { type: 'application/pdf' })] }); } catch { }
   const m = modal(`<h2>📋 Alle afspraken</h2>
     <p class="muted" style="margin-top:0"><span id="aoInfo">${info()}</span> Je kunt de tekst hier nog aanpassen voor je hem verstuurt. In de playlist verandert er dan niets.</p>
     ${typed ? '<label class="pick" style="margin-bottom:10px"><input type="checkbox" id="aoPost" checked><span>Ook de tekst van mijn post-its meesturen</span></label>' : ''}
     <textarea id="shTxt" style="min-height:42vh">${esc(o.text)}</textarea>
     ${drawn ? '<p class="muted" style="margin:6px 0 0;font-size:13px">Wat je op een post-it hebt <b>geschreven</b>, kan niet als tekst mee.</p>' : ''}
-    ${shareBtns()}
+    <div class="row-actions">${canPdf ? '<button class="btn" id="aoPdf">📄 PDF versturen</button>' : ''}<button class="btn${canPdf ? ' sec' : ''}" id="aoSave">⬇️ PDF opslaan</button></div>
+    <p class="muted" style="margin:8px 0 0;font-size:14px">Anderen kunnen de PDF bewaren en in hun eigen Liedboek inlezen.${canPdf ? ' Kies na <b>PDF versturen</b> bijvoorbeeld WhatsApp of Gmail.' : ''}</p>
+    <details style="margin-top:10px"><summary class="muted" style="cursor:pointer;padding:8px 0">Liever als gewone tekst in een bericht?</summary>${shareBtns()}</details>
     <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
-  bindShare(m, `Muzikale afspraken ${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}`);
+  bindShare(m, name);
+  const pdf = () => new File([textPdf($('#shTxt', m).value, name)], fname, { type: 'application/pdf' });
+  $('#aoSave', m).onclick = () => savePdf(pdf());
+  if (canPdf) $('#aoPdf', m).onclick = async () => {
+    try { await navigator.share({ files: [pdf()], title: name }); }
+    catch (e) { if (e?.name !== 'AbortError') { console.warn(e); toast('Versturen lukte niet. Kies “PDF opslaan” en stuur het bestand dan zelf mee.', 5000); } }
+  };
   const box = $('#shTxt', m), chk = $('#aoPost', m);
   if (chk) chk.onchange = () => {
     if (box.value !== o.text && !confirm('Je hebt de tekst aangepast. Opnieuw opbouwen? Dan is je aanpassing weg.')) { chk.checked = !chk.checked; return; }
@@ -4449,7 +4529,8 @@ const MANUAL = [
   ['🎵', 'Muzikale afspraken en liturgie', `<ul>
     <li><b>Zelf afspraken invullen, bijv. tijdens het oefenen:</b> tik in de playlist bij een lied op <b>🎵</b>. Vul toon, tempo, volgorde en je afspraken in en tik op <b>Opslaan</b>. Iets aanpassen? Tik weer op <b>🎵</b>, of tijdens het spelen op het potlood boven het lied.</li>
     <li><b>Alle afspraken bij elkaar:</b> tik in de playlist op <b>📋 Alle afspraken</b>. Je ziet ze dan per lied onder elkaar, in de volgorde van de playlist. Een lied zonder afspraak staat er met alleen de titel in.</li>
-    <li><b>Delen met de band:</b> tik daaronder op <b>WhatsApp</b> of <b>E-mail</b>. Je kunt de tekst eerst nog aanpassen; in de playlist verandert er dan niets. De getypte tekst van je post-its gaat ook mee. Wil je dat niet? Haal het vinkje weg. Wat je op een post-it <i>schrijft</i>, kan niet mee.</li>
+    <li><b>Delen met de band:</b> tik daaronder op <b>📄 PDF versturen</b> en kies bijv. WhatsApp of Gmail. Met <b>PDF opslaan</b> bewaar je hem op je apparaat. Liever een gewoon bericht? Dat kan daaronder ook. Je kunt de tekst eerst nog aanpassen; in de playlist verandert er dan niets. De getypte tekst van je post-its gaat ook mee. Wil je dat niet? Haal het vinkje weg. Wat je op een post-it <i>schrijft</i>, kan niet mee.</li>
+    <li><b>Zo'n PDF ontvangen?</b> Deel hem vanuit WhatsApp of je mail met Liedboek, of tik in je playlist op <b>🎵 Afspraken inlezen</b> en kies het bestand. Toon, tempo, volgorde en afspraken komen dan bij het goede lied.</li>
     <li><b>Heb je een document met een liturgie of afspraken?</b> Dan kan de app het koppelen aan je playlist. Dat gaat zo:</li>
     <li>Zet een liturgie (PDF, Word of tekst) in de map <b>Muzikale afspraken</b>. Staat er <i>liturgie</i>, <i>orde van dienst</i> of <i>muzikale afspraken</i> in de bestandsnaam? Dan staat die map al voor je klaar.</li>
     <li><b>Meteen een playlist van de liturgie:</b> kies bij het toevoegen <b>Ook in een playlist? → ＋ Nieuwe playlist</b>. Daarna zie je de gevonden liederen en vink je aan wat erin komt. Een lied dat nog niet in Liedboek staat, komt er als notitie in, zodat de volgorde klopt.</li>
@@ -4770,6 +4851,7 @@ function litRefs(text) {
 function litCandidates(ref) {
   const pool = S.songs.filter(s => mapOf(s) !== 'afspraken');
   let c;
+  if (!ref.b) { const nt = litNorm(ref.title); return nt ? pool.filter(s => litNorm(s.title) === nt) : []; } // lied zonder nummer uit een overzicht van Liedboek
   if (ref.b === 'opw') c = pool.filter(s => normNum(s.number) === ref.num);
   else {
     const al = LIT_ALIAS[ref.b].join('|'), tagRe = new RegExp(`^(?:${al}) ?0*${ref.num}$`), titleRe = new RegExp(`(?:^| )(?:${al}) ?0*${ref.num}(?: |$)`);
@@ -4909,7 +4991,37 @@ function afsKey(t) {
   return keyFromChord(k) ? k : '';
 }
 const afsBpm = t => { const m = String(t).match(/(\d{2,3})\s*bpm\b/i) || String(t).match(/(?:\btempo|♩)\s*[:=]?\s*(\d{2,3})\b/i); const n = m ? +m[1] : 0; return n >= 30 && n <= 260 ? n : 0; };
+// Een overzicht dat Liedboek zelf maakte (📋 Alle afspraken): "2. Opw 252 – Titel", dan toon, tempo en volgorde, dan de afspraken.
+// Op welke regels staan de liederen: ze tellen gewoon door, met een lege regel of een kopje erboven.
+function afsOwnHeads(lines) {
+  const at = []; let n = 1;
+  lines.forEach((l, i) => { if (i && l.startsWith(n + '. ') && l.slice(3).trim() && (!lines[i - 1].trim() || (i > 1 && !lines[i - 2].trim()))) { at.push(i); n++; } });
+  return at;
+}
+function parseOwnAfs(text) {
+  const lines = text.replace(/\r/g, '').split('\n').map(l => l.replace(/\s+$/, '')), end = lines.lastIndexOf(AFS_SIGN);
+  if (end < 0) return null;
+  lines.length = end; const heads = afsOwnHeads(lines); if (!heads.length) return null;
+  const sec = i => i > 1 && lines[i - 1] && !lines[i - 2] ? lines[i - 1] : '';
+  const out = { intro: lines.slice(0, heads[0] - (sec(heads[0]) ? 1 : 0)), blocks: [] };
+  heads.forEach((h, k) => {
+    const nx = heads[k + 1], body = lines.slice(h + 1, nx === undefined ? lines.length : nx - (sec(nx) ? 1 : 0));
+    const head = lines[h].replace(/^\d+\.\s+/, ''), m = [...head.matchAll(LIT_RE)][0], ref = (m?.index === 0 && litRefs(head)[0]) || { b: '', num: '', title: head, verses: '' };
+    const b = { ref, head, title: ref.title || '', section: sec(h), key: '', bpm: 0, form: '', skip: false };
+    const p = (body[0] || '').split(' · '); let x, some = false;
+    if (/^(?:🚫\s*)?niet meespelen$/i.test(p[0].trim())) { b.skip = some = true; p.shift(); }
+    if ((x = (p[0] || '').match(/^Toon (\S+)$/))) { b.key = x[1]; some = true; p.shift(); }
+    if ((x = (p[0] || '').match(/^(\d{2,3}) bpm$/))) { b.bpm = +x[1]; some = true; p.shift(); }
+    if (p.length && (some || /^Volgorde: /.test(p[0]))) { b.form = p.join(' · ').replace(/^Volgorde: /, ''); some = true; }
+    if (some) body.shift();
+    while (body.length && !body.at(-1)) body.pop();
+    b.lines = body; b.text = body.join('\n');
+    if (some || b.text || b.section) out.blocks.push(b); // een lied zonder afspraak: niets te koppelen
+  });
+  return out;
+}
 function parseAfspraken(text) {
+  const own = parseOwnAfs(String(text || '')); if (own) return own;
   const lines = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/\s+$/, ''));
   // "1e couplet": in een PDF staat de e (superscript) als losse regel boven het cijfer. Terugzetten achter het cijfer.
   for (let i = lines.length - 2; i >= 0; i--) {
@@ -4958,7 +5070,7 @@ function afsLevel(p) {
   const txt = p.blocks.filter(b => b.text), hint = txt.filter(b => b.text.split('\n').some(l => AFS_HINT.test(l) && !litRefs(l).length)).length;
   return !hint ? 0 : hint * 2 >= txt.length && (hint > 1 || txt.length === 1) ? 2 : 1;
 }
-const afsRefText = r => `${LIT_LABEL[r.b]} ${r.num}${r.verses ? ': ' + r.verses : ''}${r.title ? ' ' + r.title : ''}`;
+const afsRefText = r => !r.b ? r.title : `${LIT_LABEL[r.b]} ${r.num}${r.verses ? ': ' + r.verses : ''}${r.title ? ' ' + r.title : ''}`;
 const afsFields = a => a ? { text: a.text || '', key: a.key || '', bpm: a.bpm || 0, form: a.form || '', section: a.section || '', skip: !!a.skip } : null;
 const afsSame = (a, b) => !!a && !!b && ['text', 'key', 'bpm', 'form', 'section', 'skip'].every(k => (a[k] || '') === (b[k] || ''));
 const afsSummary = a => [a.skip ? '🚫 niet meespelen' : '', a.key, a.bpm ? a.bpm + ' bpm' : '', a.form].filter(Boolean).join(' · ');
@@ -4970,6 +5082,7 @@ function afsMatch(pl, blocks) {
     const ids = new Set(litCandidates(b.ref).map(s => s.id));
     let i = pl.items.findIndex((it, j) => free(it, j) && it.type !== 'note' && ids.has(it.songId));
     if (i < 0) i = pl.items.findIndex((it, j) => free(it, j) && it.type === 'note' && litRefs((it.text || '').split('\n')[0]).some(r => r.b === b.ref.b && r.num === b.ref.num));
+    if (i < 0 && !b.ref.b) i = pl.items.findIndex((it, j) => free(it, j) && it.type === 'note' && litNorm((it.text || '').trim().split('\n')[0]) === litNorm(b.title));
     if (i < 0 && b.title && litNorm(b.title).length >= 6) {
       const nt = litNorm(b.title);
       i = pl.items.findIndex((it, j) => { if (!free(it, j) || it.type === 'note') return false; const st = litNorm(songById(it.songId)?.title); return st.length >= 6 && (nt.startsWith(st) || st.startsWith(nt)); });
