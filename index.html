@@ -3557,7 +3557,9 @@ function stayAwake() {
 }
 // Volledig scherm: alleen de muziek, en in een playlist onderin vorige en volgende. Blijft aan als je doorbladert.
 // Kan een apparaat het scherm niet echt vullen (iPhone), dan verdwijnen in elk geval alle balken van de app.
-let music = false;
+// Op Android niet het volledige scherm van de browser: Chrome zet dan onderin een melding over de muziek, en die kan een app niet uitzetten.
+let music = false, musicBack = null;
+const REAL_FS = DEVICE !== 'android';
 const mxBtn = (cls = '') => `<button class="mx ${cls}" data-mx title="Volledig scherm uit" aria-label="Volledig scherm uit">${ico('shrink')}</button>`;
 // De opmaak veranderen, en toch op dezelfde plek in het lied blijven
 function keepPlace(change) {
@@ -3578,12 +3580,16 @@ function fitMusic() {
 function setMusic(on) {
   if (on === music) return;
   keepPlace(() => { music = on; document.documentElement.classList.toggle('music', on); if (on) fitMusic(); });
-  if (on) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => { if (!music) document.exitFullscreen(); }).catch(() => { });
+  musicBack?.destroy(); musicBack = null;
+  if (on && !REAL_FS && 'CloseWatcher' in window) { // terugknop van Android: eerst uit het volledige scherm, niet uit het lied
+    try { musicBack = new CloseWatcher(); musicBack.onclose = () => { musicBack = null; setMusic(false); }; } catch { }
+  }
+  if (on && REAL_FS) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => { if (!music) document.exitFullscreen(); }).catch(() => { });
   else if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
 }
 app.addEventListener('click', e => { if (e.target.closest('[data-mx]')) setMusic(false); });
 window.addEventListener('resize', () => { if (music) keepPlace(fitMusic); });
-document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setMusic(false); }); // terugknop van Android of Esc
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setMusic(false); }); // Esc
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && music && !e.defaultPrevented && !document.fullscreenElement && !$('#modalBg')) setMusic(false); });
 // Tekst uit een PDF met akkoorden, voor de zangersweergave. Wordt niet opgeslagen, alleen onthouden zolang de app open is.
 const LYR = new Map();
