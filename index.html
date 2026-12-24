@@ -650,7 +650,7 @@ const plainPicker = () => { try { return localStorage.getItem(PICK_KEY) === 'gew
 // Zo kom je in de bestandskiezer van dit apparaat bij Google Drive, OneDrive en je eigen bestanden
 // Op een iPhone of iPad kan een webapp niet in het deelmenu staan: het bestand gaat dan via de app Bestanden
 const APPLE_SAVE = 'open het bestand en tik op de <b>deelknop</b>. Scrol naar beneden en kies <b>Bewaar in Bestanden → Op mijn ' + (DEVICE === 'ipad' ? 'iPad' : 'iPhone') + '</b>. Tik daarna in Liedboek bij <b>Liederen</b> op <b>＋ → Bestanden kiezen</b> en kies het daar.';
-const PICK_FROM = 'Google Drive, OneDrive of ' + ({ iphone: 'je telefoon', ipad: 'je iPad', android: 'dit apparaat', windows: 'de Verkenner', mac: 'de Finder' }[DEVICE] || 'je computer');
+const PICK_FROM = 'Google Drive, OneDrive of ' + ({ iphone: 'je telefoon / tablet', ipad: 'je telefoon / tablet', android: 'je telefoon / tablet', windows: 'de Verkenner', mac: 'de Finder' }[DEVICE] || 'je computer');
 const PICK_HOW = APPLE_TOUCH ? 'Tik op <b>Kies bestand</b> en dan op <b>Blader</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
   : ANDROID ? 'Tik op <b>☰</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
   : 'Staan de apps van Google Drive of OneDrive op je computer? Dan vind je die links in het venster.';
