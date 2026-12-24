@@ -726,6 +726,7 @@ async function pickBackup() {
   importDialog(files);
 }
 // Een hele map in één keer: alle bestanden, ook uit submappen. Een submap wordt een label (bijv. "kerst").
+// Niet op iPhone en iPad: daar lukt een hele map niet, dus staat de knop er niet.
 async function pickFolder() {
   let files = [];
   if (ANDROID && window.showDirectoryPicker) { // Android: de mapkiezer van het systeem
@@ -3008,7 +3009,7 @@ function addMenu() {
     <button class="btn block" data-a="files">📂 Bestanden kiezen<br><small style="font-weight:400">Uit ${PICK_FROM}</small></button>
     <p class="muted" style="font-size:13px;margin:0 0 12px">${APPLE_TOUCH ? '<b>Kies bestand → Blader</b>' : PICK_HOW}</p>
     ${PICK_STUCK ? `<details class="muted" style="font-size:13px;margin:0 0 12px"><summary style="padding:6px 0;cursor:pointer">Blijft Google Drive laden?</summary>${PICK_STUCK}</details>` : ''}
-    <button class="btn sec block" data-a="folder">🗂 Hele map kiezen<br><small style="font-weight:400">${APPLE_TOUCH ? 'Alleen uit iCloud Drive of van dit apparaat' : 'Alle muziek uit een map op dit apparaat of een USB-stick, ook uit submappen.' + (ANDROID ? ' Map in Google Drive? Kies dan Bestanden kiezen en in de map ⋮ → Alles selecteren.' : '')}</small></button>
+    ${APPLE_TOUCH ? '' : `<button class="btn sec block" data-a="folder">🗂 Hele map kiezen<br><small style="font-weight:400">Alle muziek uit een map op dit apparaat of een USB-stick, ook uit submappen.${ANDROID ? ' Map in Google Drive? Kies dan Bestanden kiezen en in de map ⋮ → Alles selecteren.' : ''}</small></button>`}
     <button class="btn sec block" data-a="net">🌐 Van een internetadres<br><small style="font-weight:400">Van een server of website</small></button>
     <button class="btn sec block" data-a="paste">📋 Tekst met akkoorden plakken</button>
     <button class="btn sec block" data-a="new">✏️ ${afs ? 'Nieuwe afspraak typen' : 'Nieuw lied typen'}</button>
@@ -4459,7 +4460,7 @@ const MANUAL = [
     <li><b>Een hele map uit Google Drive:</b>${PER(
       'Kies <b>Bestanden kiezen</b>, open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.',
       'Kies <b>Bestanden kiezen</b> en selecteer de liederen in de map. Lukt dat niet? Download de map op een computer via <b>drive.google.com</b>, zet het <b>zip-bestand</b> in iCloud Drive en kies dat in Liedboek. Uitpakken hoeft niet.')}</li>
-    <li><b>Hele map kiezen:</b> voor een map op je apparaat of een USB-stick. Bij Apple kan het alleen met een map op het apparaat zelf of in iCloud Drive. Submappen worden labels.</li>
+    <li><b>Hele map kiezen</b> (Android en computer): voor een map op je apparaat of een USB-stick. Submappen worden labels. Op een iPhone of iPad staat deze knop er niet. Tik daar op <b>Bestanden kiezen</b>, open de map en selecteer alle liederen.</li>
     <li><b>Van een internetadres:</b> voor muziek op een server of website. Vul het adres in en download daar een lied of een hele map. Ga terug naar Liedboek: daar staat de knop <b>Gedownloade bestanden kiezen</b> klaar. Een map wordt een <b>zip-bestand</b>: niet uitpakken, dat doet Liedboek zelf. Liedboek onthoudt het adres. Weg ermee? Tik op de prullenbak.</li>
     <li><b>Tekst met akkoorden plakken:</b> kopieer een lied (bijv. uit de Opwekking-app) en plak het. Zelf een lied typen kan ook: <b>＋ → Nieuw lied typen</b>.</li>
     <li><b>Nieuwe liederen van Opwekking?</b> Koop ze via <b>Meer → Naar Opwekking-shop</b> en kies de download bij <b>Bestanden kiezen</b>.</li>
@@ -4582,7 +4583,7 @@ const MANUAL = [
   ['🛟', 'Als er iets misgaat', `<ul>
     <li><b>Google Drive geeft een fout of blijft laden?</b> Dat ligt meestal aan de koppeling met Google Drive, niet aan Liedboek of aan je bestanden.${PER(
       STEPS(['Zet je apparaat uit en weer aan.', 'Open de Drive-app en kijk of je bent ingelogd.', 'Lukt het nog niet? Tik in de Drive-app bij het bestand op <b>⋮ → Downloaden</b> en kies het in Liedboek uit <b>Downloads</b>.']),
-      'Je ziet dan bijvoorbeeld <i>Content niet beschikbaar</i> of <i>Geen communicatie mogelijk met een helperapp</i>.' + STEPS(['Zet je apparaat uit en weer aan. Dat helpt meestal.', 'Open de Drive-app en kijk of je bent ingelogd.', 'Kies in Liedboek <b>Bestanden kiezen</b>, niet <i>Hele map kiezen</i>. Probeer eerst één lied.', 'Nog steeds? Verwijder de Drive-app en installeer hem opnieuw. Je bestanden blijven in Drive staan.']))}</li>
+      'Je ziet dan bijvoorbeeld <i>Content niet beschikbaar</i> of <i>Geen communicatie mogelijk met een helperapp</i>.' + STEPS(['Zet je apparaat uit en weer aan. Dat helpt meestal.', 'Open de Drive-app en kijk of je bent ingelogd.', 'Kies in Liedboek <b>Bestanden kiezen</b> en probeer eerst één lied.', 'Nog steeds? Verwijder de Drive-app en installeer hem opnieuw. Je bestanden blijven in Drive staan.']))}</li>
     <li>Zie je <b>Er ging iets mis</b>? Tik op <b>Naar Liederen</b> of <b>Opnieuw laden</b>. Je liederen zijn veilig.</li>
     <li>Melding dat de opslag vol is? Verwijder liederen die je niet meer nodig hebt, of maak ruimte vrij op je apparaat.</li>
     <li>Iets niet zoals verwacht? Sluit de app helemaal af en open hem opnieuw.</li></ul>`],
@@ -5678,7 +5679,7 @@ VIEWS.more = async () => {
     </div>
     <div class="card"><h3>➕ Liederen toevoegen</h3>
       <button class="btn block" id="iFiles">📂 Bestanden kiezen<br><small style="font-weight:400">Uit ${PICK_FROM}</small></button>
-      <button class="btn sec block" id="iFolder">🗂 Hele map kiezen (alle muziek uit een map)</button>
+      ${APPLE_TOUCH ? '' : '<button class="btn sec block" id="iFolder">🗂 Hele map kiezen (alle muziek uit een map)</button>'}
       <button class="btn sec block" id="iNet">🌐 Van een internetadres (server of website)</button>
       <button class="btn sec block" id="iPaste">📋 Tekst met akkoorden plakken</button></div>
     <div class="card"><h3>🎼 Akkoorden uit PDF's halen</h3>
@@ -5729,7 +5730,7 @@ VIEWS.more = async () => {
     <p class="muted" id="disclaimer" style="font-size:13px;line-height:1.45;text-align:center;margin:24px 12px 32px">Gebruik van deze app is op eigen risico. De maker is niet aansprakelijk voor schade of voor gebruik van bladmuziek zonder de juiste rechten. Je bent zelf verantwoordelijk voor legaal gebruik van bladmuziek.</p>
   </div>`;
   if ($('#getHint')) { $('#hintGo').onclick = pickBackup; $('#hintNo').onclick = () => { localStorage.setItem('liedboek-ophalen', 'meer-nee'); $('#getHint').remove(); }; }
-  $('#iFiles').onclick = pickAndImport; $('#iFolder').onclick = pickFolder; $('#iNet').onclick = () => netDialog(); $('#iPaste').onclick = () => pasteDialog();
+  $('#iFiles').onclick = pickAndImport; if ($('#iFolder')) $('#iFolder').onclick = pickFolder; $('#iNet').onclick = () => netDialog(); $('#iPaste').onclick = () => pasteDialog();
   $('#metro').onclick = () => Metro.open(null);
   const ib = $('#install'); if (ib) ib.onclick = async () => { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r?.outcome === 'accepted') toast('Geïnstalleerd ✔'); VIEWS.more(); };
   $('#sTheme').value = st.theme; $('#sAcc').value = st.accidentals; $('#sFinger').value = st.finger;
