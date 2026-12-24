@@ -4080,23 +4080,14 @@ function playlistText(pl) {
   const lines = songs.map((s, i) => `${i + 1}. ${s.number ? 'Opw ' + s.number + ' – ' : ''}${s.title || '?'}`);
   return `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}\n\n${lines.join('\n')}`.trim();
 }
-function sharePlaylist(pl) {
-  const subject = `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}`;
-  const songs = pl.items.filter(it => it.type !== 'note').map(it => songById(it.songId)).filter(Boolean);
-  const withFile = songs.filter(s => s.pdfId && attachKind(s) !== 'word');
-  const m = modal(`<h2>Playlist delen</h2>
-    <p class="muted" style="margin-top:0">Dit wordt verstuurd. Je kunt de tekst hier nog aanpassen.</p>
-    <textarea id="shTxt" style="min-height:28vh">${esc(playlistText(pl))}</textarea>
-    <div class="row-actions">
-      <a class="btn wa" id="shWa" target="_blank" rel="noopener">💬 WhatsApp</a>
-      <a class="btn" id="shMail">✉️ E-mail</a>
-      <button class="btn sec" id="shCopy">📋 Kopiëren</button>
-      ${navigator.share ? '<button class="btn sec" id="shOther">Andere app…</button>' : ''}
-    </div>
-    ${withFile.length ? `<div class="card" style="margin:14px 0 0"><b>📎 Bladmuziek meesturen</b>
-      <p class="muted" style="margin:6px 0 0;font-size:13px">Stuur de ${withFile.length === 1 ? 'PDF van het lied' : `PDF's en foto's van ${withFile.length} liederen`} mee. Kies daarna WhatsApp, Gmail of een andere app.${withFile.some(s => s.pages) ? ' Opgeknipte liederen gaan mee als de hele PDF waar ze uit komen (die één keer).' : ''}</p>
-      <div class="row-actions"><button class="btn sec" id="shFiles" disabled>Bestanden klaarzetten…</button></div></div>` : ''}
-    <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
+// De deelknoppen onder een tekstvak (#shTxt): voor de playlist zelf en voor alle afspraken
+const shareBtns = () => `<div class="row-actions">
+    <a class="btn wa" id="shWa" target="_blank" rel="noopener">💬 WhatsApp</a>
+    <a class="btn" id="shMail">✉️ E-mail</a>
+    <button class="btn sec" id="shCopy">📋 Kopiëren</button>
+    ${navigator.share ? '<button class="btn sec" id="shOther">Andere app…</button>' : ''}
+  </div>`;
+function bindShare(m, subject) {
   const txt = () => $('#shTxt', m).value;
   const links = () => {
     $('#shWa', m).href = 'https://wa.me/?text=' + encodeURIComponent(txt());
@@ -4108,6 +4099,55 @@ function sharePlaylist(pl) {
     catch { $('#shTxt', m).select(); toast('Selecteer de tekst en kies Kopiëren'); }
   };
   if ($('#shOther', m)) $('#shOther', m).onclick = async () => { try { await navigator.share({ title: subject, text: txt() }); } catch (e) { if (e?.name !== 'AbortError') toast('Delen lukte niet'); } };
+  return txt;
+}
+// Alle muzikale afspraken van een playlist onder elkaar, per lied. Een lied zonder afspraak staat er met alleen de titel bij, zodat de volgorde klopt.
+function afsprakenOverzicht(pl, postits) {
+  let n = 0, met = 0, zonder = 0;
+  const parts = [];
+  for (const it of pl.items) {
+    const a = afsFields(it?.afspraak), s = it && it.type !== 'note' ? songById(it.songId) : null;
+    if (s ? mapOf(s) === 'afspraken' : !a) continue; // de liturgie zelf en losse notities horen er niet bij
+    const title = s ? `${s.number ? 'Opw ' + s.number + ' – ' : ''}${s.title || '?'}` : (it.text || '').trim().split('\n')[0] || '(verwijderd lied)';
+    const body = [a && afsSummary({ ...a, key: a.key && 'Toon ' + a.key }), a?.text.trim(), postits && s && (s.notes || '').trim()].filter(Boolean);
+    if (body.length) met++; else zonder++;
+    parts.push((a?.section ? a.section + '\n' : '') + [`${++n}. ${title}`, ...body].join('\n'));
+  }
+  return { met, zonder, text: `Muzikale afspraken\n${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}\n\n${parts.join('\n\n')}` };
+}
+function shareAfspraken(pl) {
+  const songs = pl.items.filter(it => it && it.type !== 'note').map(it => songById(it.songId)).filter(s => s && mapOf(s) !== 'afspraken');
+  const typed = songs.some(s => (s.notes || '').trim()), drawn = songs.some(s => s.postitInk?.length);
+  if (!afsprakenOverzicht(pl, true).met) return toast(drawn ? 'Er zijn alleen geschreven post-its. Die kunnen niet als tekst mee. Tik bij een lied op 🎵 om de afspraak te typen.' : 'Nog geen afspraken. Tik bij een lied op 🎵 om ze in te vullen.', 5000);
+  let o = afsprakenOverzicht(pl, typed);
+  const info = () => o.zonder ? `Bij ${nLied(o.zonder)} staat nog geen afspraak.` : 'Bij elk lied staat een afspraak.';
+  const m = modal(`<h2>📋 Alle afspraken</h2>
+    <p class="muted" style="margin-top:0"><span id="aoInfo">${info()}</span> Je kunt de tekst hier nog aanpassen voor je hem verstuurt. In de playlist verandert er dan niets.</p>
+    ${typed ? '<label class="pick" style="margin-bottom:10px"><input type="checkbox" id="aoPost" checked><span>Ook de tekst van mijn post-its meesturen</span></label>' : ''}
+    <textarea id="shTxt" style="min-height:42vh">${esc(o.text)}</textarea>
+    ${drawn ? '<p class="muted" style="margin:6px 0 0;font-size:13px">Wat je op een post-it hebt <b>geschreven</b>, kan niet als tekst mee.</p>' : ''}
+    ${shareBtns()}
+    <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
+  bindShare(m, `Muzikale afspraken ${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}`);
+  const box = $('#shTxt', m), chk = $('#aoPost', m);
+  if (chk) chk.onchange = () => {
+    if (box.value !== o.text && !confirm('Je hebt de tekst aangepast. Opnieuw opbouwen? Dan is je aanpassing weg.')) { chk.checked = !chk.checked; return; }
+    o = afsprakenOverzicht(pl, chk.checked); box.value = o.text; box.oninput(); $('#aoInfo', m).textContent = info();
+  };
+}
+function sharePlaylist(pl) {
+  const subject = `${pl.name}${pl.date ? ' – ' + niceDate(pl.date) : ''}`;
+  const songs = pl.items.filter(it => it.type !== 'note').map(it => songById(it.songId)).filter(Boolean);
+  const withFile = songs.filter(s => s.pdfId && attachKind(s) !== 'word');
+  const m = modal(`<h2>Playlist delen</h2>
+    <p class="muted" style="margin-top:0">Dit wordt verstuurd. Je kunt de tekst hier nog aanpassen.</p>
+    <textarea id="shTxt" style="min-height:28vh">${esc(playlistText(pl))}</textarea>
+    ${shareBtns()}
+    ${withFile.length ? `<div class="card" style="margin:14px 0 0"><b>📎 Bladmuziek meesturen</b>
+      <p class="muted" style="margin:6px 0 0;font-size:13px">Stuur de ${withFile.length === 1 ? 'PDF van het lied' : `PDF's en foto's van ${withFile.length} liederen`} mee. Kies daarna WhatsApp, Gmail of een andere app.${withFile.some(s => s.pages) ? ' Opgeknipte liederen gaan mee als de hele PDF waar ze uit komen (die één keer).' : ''}</p>
+      <div class="row-actions"><button class="btn sec" id="shFiles" disabled>Bestanden klaarzetten…</button></div></div>` : ''}
+    <div class="actions"><button class="btn sec" data-close>Sluiten</button></div>`);
+  const txt = bindShare(m, subject);
   if (!withFile.length) return;
   // De bestanden alvast klaarzetten, zodat delen meteen kan na de tik
   let files = [];
@@ -4215,7 +4255,7 @@ VIEWS.playlist = id => {
     <button class="icon" id="share" title="Delen via WhatsApp of e-mail" aria-label="Delen">${ico('share')}</button><button class="btn" id="start" ${pl.items.length ? '' : 'disabled'} style="padding:8px 14px">${ico('play', 18)} Start</button></header>
   <div class="wrap">
     <div class="grid2"><div><label class="f">Naam</label><input type="text" id="pn" value="${esc(pl.name)}"></div><div><label class="f">Datum</label><input type="date" id="pd" value="${esc(pl.date)}"></div></div>
-    <div style="margin:14px 0 8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec" id="addS">＋ Liederen</button><button class="btn sec" id="addN">＋ Notitie</button><button class="btn sec" id="addA">🎵 Afspraken inlezen</button></div>
+    <div style="margin:14px 0 8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec" id="addS">＋ Liederen</button><button class="btn sec" id="addN">＋ Notitie</button><button class="btn sec" id="addA">🎵 Afspraken inlezen</button><button class="btn sec" id="allA">📋 Alle afspraken</button></div>
     <div id="items"></div>
     <label class="f">Algemene aantekeningen bij deze dienst</label><textarea id="pnotes" placeholder="Bijv. thema, wie speelt wat, opstelling…">${esc(pl.notes)}</textarea>
     <div class="row-actions"><button class="btn sec" id="dup">Kopie maken</button><button class="btn danger" id="del">Playlist verwijderen</button></div>
@@ -4261,6 +4301,7 @@ VIEWS.playlist = id => {
   $('#addS').onclick = () => songPicker(async ids => { ids.forEach(sid => pl.items.push({ type: 'song', songId: sid, transpose: 0 })); await savePlaylist(pl); draw(); });
   $('#addN').onclick = () => noteItemDialog(-1);
   $('#addA').onclick = () => afsPick(pl);
+  $('#allA').onclick = () => shareAfspraken(pl);
   $('#start').onclick = () => go(`#/play/${pl.id}/0`);
   $('#share').onclick = () => sharePlaylist(pl);
   $('#dup').onclick = async () => { const c = { ...structuredClone(pl), id: uid(), name: pl.name + ' (kopie)', date: nextSunday(), created: Date.now() }; await savePlaylist(c); go('#/playlist/' + c.id); };
@@ -4384,6 +4425,7 @@ const MANUAL = [
     <li>Tijdens het spelen staat de afspraak bovenaan het lied, met toon, tempo en volgorde. Tik erop om hem in of uit te klappen. De metronoom neemt het afgesproken tempo over.</li>
     <li><b>Na de oefenavond:</b> lees het nieuwe document gewoon opnieuw in met <b>🎵 Afspraken inlezen</b>. Bij het document staat dan <i>al gekoppeld</i> als je het eerder hebt ingelezen. Je ziet per lied wat er veranderd is (<span style="color:var(--danger)">oud</span> → <span style="color:var(--ok)">nieuw</span>). De vorige versie blijft bewaard.</li>
     <li>Zelf iets aanpassen? Tik in de playlist bij een lied op <b>🎵</b>, of boven het lied op het potlood.</li>
+    <li><b>Alles bij elkaar, en delen:</b> tik in de playlist op <b>📋 Alle afspraken</b>. Je ziet dan per lied alle afspraken onder elkaar. Stuur ze door via WhatsApp of e-mail.</li>
     <li>De afspraak bij één lied weg? Tik op <b>🎵 → Weghalen</b>. Het hele document weg? Open het en tik bovenin op <b>Verwijderen</b>.</li></ul>`],
   ['🗒️', 'Notities', `<ul>
     <li>Tik bij <b>Notities</b> op <b>＋</b>.</li>
