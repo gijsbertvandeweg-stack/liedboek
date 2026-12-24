@@ -645,6 +645,14 @@ const PICK_HOW = APPLE_TOUCH ? 'Tik op <b>Kies bestand</b> en dan op <b>Blader</
   : ANDROID ? 'Tik op <b>☰</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
   : 'Staan de apps van Google Drive of OneDrive op je computer? Dan vind je die links in het venster.';
 const PICK_STUCK = APPLE_TOUCH ? 'Zie je Google Drive of OneDrive niet, of blijft het laden? Open die app één keer en log in. Zet in Google Drive bij <b>Instellingen</b> het <b>Privacyscherm</b> uit. Helpt dat niet? ' + DRIVE_SAVE : '';
+// De meldingen van iOS als het koppelstuk van de Drive-app niet reageert. Daar kan Liedboek zelf niets aan doen.
+const PICK_ERROR_Q = 'Google Drive: ‘Content niet beschikbaar’ of ‘Geen communicatie mogelijk met een helperapp’?';
+const PICK_ERROR = APPLE_TOUCH ? `Dan reageert de koppeling tussen Google Drive en je ${DEVICE === 'ipad' ? 'iPad' : 'iPhone'} niet. Het ligt niet aan Liedboek of aan je bestanden.
+  <ol style="margin:6px 0;padding-left:22px"><li>Zet je ${DEVICE === 'ipad' ? 'iPad' : 'iPhone'} uit en weer aan. Dat helpt meestal.</li>
+  <li>Open de app van Google Drive en kijk of je bent ingelogd.</li>
+  <li>Kies in Liedboek <b>Bestanden kiezen</b>, niet <i>Hele map kiezen</i>. Probeer eerst één lied.</li>
+  <li>Nog steeds? Verwijder de app van Google Drive en installeer hem opnieuw. Je bestanden blijven in Drive staan.</li></ol>
+  Een hele map kan ook zo: download hem op een computer via <b>drive.google.com</b>, zet het <b>zip-bestand</b> in iCloud Drive en kies dat in Liedboek. Uitpakken hoeft niet.` : '';
 const DRIVE_TIP = APPLE_TOUCH ? 'Lukt het dan nog niet? ' + DRIVE_SAVE : 'Lukt het dan nog niet? Open de <b>Google Drive</b>-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het daarna in Liedboek uit <b>Downloads</b>.';
 // De andere bestandskiezer openen en die op dit apparaat onthouden. Moet rechtstreeks uit een tik komen.
 function pickOther(multiple = true) { try { localStorage.setItem(PICK_KEY, 'gewoon'); } catch { } return pickInput(ANDROID ? FILE_ACCEPT : '', multiple, true); }
@@ -4382,6 +4390,7 @@ const MANUAL = [
     <li><b>Meer → Weergave en stylus</b>: thema (licht, donker voor op het podium, of automatisch), kruizen of mollen, lettergrootte en wat je vinger doet tijdens het schrijven.</li>
     <li><b>Meer → Mappen op het beginscherm</b>: kies welke mappen je bij Liederen ziet.</li></ul>`],
   ['🛟', 'Als er iets misgaat', `<ul>
+    ${PICK_ERROR ? `<li><b>${PICK_ERROR_Q}</b> ${PICK_ERROR}</li>` : ''}
     <li>Zie je <b>Er ging iets mis</b>? Tik op <b>Naar Liederen</b> of <b>Opnieuw laden</b>. Je liederen zijn veilig.</li>
     <li>Melding dat de opslag vol is? Verwijder liederen die je niet meer nodig hebt, of maak ruimte vrij op je apparaat.</li>
     <li>Iets niet zoals verwacht? Sluit de app helemaal af en open hem opnieuw.</li></ul>`],
