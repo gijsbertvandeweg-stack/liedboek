@@ -355,7 +355,7 @@ summary.muted{padding:11px 0}
 .manual .me{font-size:20px;width:28px;flex:none;text-align:center}
 .manual .mbody{padding:0 16px 14px;line-height:1.5;font-size:16px}
 @media (min-width:700px){.manual .mbody{padding-left:54px}}
-.manual .mbody ul{margin:0;padding-left:18px}.manual .mbody li{margin:5px 0}.manual .mbody p{margin:0 0 6px}
+.manual .mbody ul{margin:0;padding-left:18px}.manual .mbody li{margin:5px 0}.manual .mbody ul.per{list-style:none;padding:0;margin:6px 0 10px}.manual .mbody .per>li{margin:6px 0;padding:8px 12px;border-left:3px solid var(--line);border-radius:4px}.manual .per .os{display:block;font-size:14px;color:var(--muted)}.manual .mbody ol{margin:4px 0;padding-left:20px}.manual .mbody p{margin:0 0 6px}
 .manrow .nthumb{font-size:22px}
 .pedaltest{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--bg);font-size:15px;text-align:center}
 .pedaltest.ok{animation:pedalOk .6s var(--ease)}
@@ -645,14 +645,6 @@ const PICK_HOW = APPLE_TOUCH ? 'Tik op <b>Kies bestand</b> en dan op <b>Blader</
   : ANDROID ? 'Tik op <b>☰</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.'
   : 'Staan de apps van Google Drive of OneDrive op je computer? Dan vind je die links in het venster.';
 const PICK_STUCK = APPLE_TOUCH ? 'Zie je Google Drive of OneDrive niet, of blijft het laden? Open die app één keer en log in. Zet in Google Drive bij <b>Instellingen</b> het <b>Privacyscherm</b> uit. Helpt dat niet? ' + DRIVE_SAVE : '';
-// De meldingen van iOS als het koppelstuk van de Drive-app niet reageert. Daar kan Liedboek zelf niets aan doen.
-const PICK_ERROR_Q = 'Google Drive: ‘Content niet beschikbaar’ of ‘Geen communicatie mogelijk met een helperapp’?';
-const PICK_ERROR = APPLE_TOUCH ? `Dan reageert de koppeling tussen Google Drive en je ${DEVICE === 'ipad' ? 'iPad' : 'iPhone'} niet. Het ligt niet aan Liedboek of aan je bestanden.
-  <ol style="margin:6px 0;padding-left:22px"><li>Zet je ${DEVICE === 'ipad' ? 'iPad' : 'iPhone'} uit en weer aan. Dat helpt meestal.</li>
-  <li>Open de app van Google Drive en kijk of je bent ingelogd.</li>
-  <li>Kies in Liedboek <b>Bestanden kiezen</b>, niet <i>Hele map kiezen</i>. Probeer eerst één lied.</li>
-  <li>Nog steeds? Verwijder de app van Google Drive en installeer hem opnieuw. Je bestanden blijven in Drive staan.</li></ol>
-  Een hele map kan ook zo: download hem op een computer via <b>drive.google.com</b>, zet het <b>zip-bestand</b> in iCloud Drive en kies dat in Liedboek. Uitpakken hoeft niet.` : '';
 const DRIVE_TIP = APPLE_TOUCH ? 'Lukt het dan nog niet? ' + DRIVE_SAVE : 'Lukt het dan nog niet? Open de <b>Google Drive</b>-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het daarna in Liedboek uit <b>Downloads</b>.';
 // De andere bestandskiezer openen en die op dit apparaat onthouden. Moet rechtstreeks uit een tik komen.
 function pickOther(multiple = true) { try { localStorage.setItem(PICK_KEY, 'gewoon'); } catch { } return pickInput(ANDROID ? FILE_ACCEPT : '', multiple, true); }
@@ -4263,27 +4255,40 @@ const INSTALL = {
 };
 INSTALL.ipad = INSTALL.iphone = [`Op je ${DEVICE === 'iphone' ? 'telefoon' : 'iPad'} zetten`, ['Open Liedboek in <b>Safari</b>.', 'Tik op de <b>deelknop</b> (vierkantje met pijl omhoog) en dan op <b>Zet op beginscherm</b>. Zie je dat niet? Tik eerst op <i>Toon meer</i>.', SAFARI_FIRST, 'Daarna start je Liedboek vanaf je beginscherm, zonder adresbalk.']];
 const installList = (style = '') => `<ul style="${style}">${INSTALL[DEVICE][1].map(x => `<li>${x}</li>`).join('')}</ul>`;
-const BACKUP_AT = APPLE_TOUCH ? 'in de app <b>Bestanden</b>, meestal bij <b>Downloads</b>. Vraagt je apparaat waar hij heen moet? Kies <b>Bewaar in Bestanden</b>' : 'in je <b>Downloads</b>';
+// De handleiding is op elk apparaat hetzelfde: algemeen waar het kan, en anders apart voor Android, Apple en computer
+const PER = (android, apple, pc) => `<ul class="per">${[['Android', android], ['Apple (iPhone en iPad)', apple], ['Computer', pc]].filter(x => x[1]).map(([n, h]) => `<li><b class="os">${n}</b>${h}</li>`).join('')}</ul>`;
+const STEPS = a => `<ol>${a.map(x => `<li>${x}</li>`).join('')}</ol>`;
 const MANUAL = [
   ['👋', 'Zo werkt Liedboek', `<ul>
     <li>Onderin staan vier tabbladen: <b>Liederen</b>, <b>Playlists</b>, <b>Notities</b> en <b>Meer</b>.</li>
     <li>Alles staat <b>op dit apparaat</b>. Je hebt geen account nodig, en de app werkt ook zonder internet.</li>
     <li>Gebruik je meer apparaten (tablet, telefoon, computer)? Zet je muziek over met een backup. Zie <i>Backup</i> hieronder.</li>
-    <li>Nieuwe versie van de app? Sluit hem en open hem opnieuw (op een computer: Cmd+R of F5).</li>
+    <li>Nieuwe versie van de app? Sluit hem en open hem opnieuw (op een computer: laad de pagina opnieuw).</li>
     <li>Trage wifi? Na een paar tellen opent Liedboek de versie die al op je apparaat staat. Een nieuwe versie zie je dan de volgende keer.</li></ul>`],
-  ['📲', INSTALL[DEVICE][0], installList()],
+  ['📲', 'Liedboek als app op je apparaat zetten', `<p>Daarna start je Liedboek als losse app, zonder adresbalk.</p>${PER(
+    STEPS(['Open Liedboek in <b>Chrome</b>.', 'Kies menu <b>⋮ → App installeren</b> (of <i>Toevoegen aan startscherm</i>).', 'Gebruik je de app Internet van Samsung? Kies <b>☰ → Pagina toevoegen aan → Startscherm</b>.']),
+    STEPS(['Open Liedboek in <b>Safari</b>.', 'Tik op de <b>deelknop</b> (vierkantje met pijl omhoog) en dan op <b>Zet op beginscherm</b>. Zie je dat niet? Tik eerst op <i>Toon meer</i>.']) + 'Doe dit <b>voordat je liederen toevoegt</b>: de app heeft een eigen opslag. Staan er in Safari al liederen in? Maak dan eerst een backup en zet die in de app terug.',
+    STEPS(['<b>Chrome of Edge:</b> klik rechts in de adresbalk op het installeer-icoontje.', '<b>Safari op een Mac:</b> kies <b>Archief → Voeg toe aan Dock</b>. Doe ook dit voordat je liederen toevoegt.']))}`],
   ['➕', 'Liederen toevoegen', `<ul>
     <li>Tik bij <b>Liederen</b> op <b>＋</b>, of ga naar <b>Meer → Liederen toevoegen</b>.</li>
-    <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip, uit ${PICK_FROM}. ${PICK_HOW} ${PICK_STUCK}</li>
-    <li><b>Komt een bestand uit Google Drive niet binnen?</b> Na een minuut zonder voortgang slaat de app het over. Tik dan op <b>Andere manier</b> en kies het opnieuw. Of tik in de Drive-app bij het bestand op <b>⋮ → Downloaden</b> en kies het uit <b>Downloads</b>. Met <b>Stoppen</b> breek je het toevoegen af; wat er al in staat, blijft staan.</li>
-    <li><b>Een hele map uit Drive:</b> open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.</li>
-    <li><b>Hele map kiezen:</b> voor een map op je tablet of een USB-stick. Submappen worden labels.</li>
+    <li><b>Bestanden kiezen:</b> PDF, Word, foto, ChordPro of zip. Uit Google Drive, OneDrive of van je apparaat zelf.${PER(
+      'Tik op <b>☰</b>. Daar staan Google Drive, OneDrive en je eigen bestanden.',
+      'Tik op <b>Kies bestand</b> en dan op <b>Blader</b>. Daar staan Google Drive, OneDrive en je eigen bestanden. Zie je Drive of OneDrive niet? Open die app één keer en log in.',
+      'Staan de apps van Google Drive of OneDrive op je computer? Dan vind je die links in het venster.')}</li>
+    <li><b>Komt een bestand uit Google Drive niet binnen?</b> Zet het eerst op je apparaat zelf en kies het daarna in Liedboek.${PER(
+      'Open de Drive-app, tik bij het bestand op <b>⋮ → Downloaden</b> en kies het in Liedboek uit <b>Downloads</b>. Vraagt Liedboek of je het op een <b>Andere manier</b> wilt proberen? Dat kan ook.',
+      'Zet in de Drive-app bij <b>Instellingen</b> het <b>Privacyscherm</b> uit en probeer het opnieuw. Lukt het niet? Tik in de Drive-app bij het bestand op <b>⋯ → Openen in → Bewaar in Bestanden</b> en kies <b>Op mijn iPhone</b> of <b>Op mijn iPad</b>. Zie je een foutmelding? Kijk dan bij <i>Als er iets misgaat</i>.')}</li>
+    <li>Duurt het toevoegen te lang? Met <b>Stoppen</b> breek je het af. Wat er al in staat, blijft staan.</li>
+    <li><b>Een hele map uit Google Drive:</b>${PER(
+      'Kies <b>Bestanden kiezen</b>, open de map, tik op <b>⋮ → Alles selecteren</b> en dan op <b>Selecteren</b>.',
+      'Kies <b>Bestanden kiezen</b> en selecteer de liederen in de map. Lukt dat niet? Download de map op een computer via <b>drive.google.com</b>, zet het <b>zip-bestand</b> in iCloud Drive en kies dat in Liedboek. Uitpakken hoeft niet.')}</li>
+    <li><b>Hele map kiezen:</b> voor een map op je apparaat of een USB-stick. Bij Apple kan het alleen met een map op het apparaat zelf of in iCloud Drive. Submappen worden labels.</li>
     <li><b>Van een internetadres:</b> voor muziek op een server of website, bijv. Strato. Vul het adres in en download daar een lied of een hele map. Ga terug naar Liedboek: daar staat de knop <b>Gedownloade bestanden kiezen</b> klaar. Een map wordt een <b>zip-bestand</b>: niet uitpakken, dat doet Liedboek zelf. Liedboek onthoudt het adres. Weg ermee? Tik op de prullenbak.</li>
     <li><b>Tekst met akkoorden plakken:</b> kopieer een lied (bijv. uit de Opwekking-app) en plak het. Zelf een lied typen kan ook: <b>＋ → Nieuw lied typen</b>.</li>
     <li><b>Nieuwe liederen van Opwekking?</b> Koop ze via <b>Meer → Naar Opwekking-shop</b> en kies de download bij <b>Bestanden kiezen</b>.</li>
-    ${APPLE_TOUCH ? `<li><b>Uit WhatsApp of e-mail:</b> ${APPLE_SAVE} Liedboek staat niet in de lijst met apps: Apple laat daar alleen apps uit de App Store toe.</li>` : `<li><b>Uit WhatsApp of e-mail:</b> houd het bestand ingedrukt → <b>Delen</b> → <b>Liedboek</b>.</li>
-    <li><b>Uit de bestandsverkenner van je tablet:</b> selecteer de liederen of het zip-bestand → <b>Delen</b> → <b>Liedboek</b> (als de app geïnstalleerd is).</li>
-    <li><b>Uit Adobe Acrobat op je Android-tablet:</b> tik bovenin op de <b>deelknop</b> en kies <b>Liedboek</b>. Vraagt Acrobat iets? Deel het bestand zelf, geen link. Bij het opslaan van een kopie staat Liedboek er niet tussen: daar toont Acrobat alleen opslagplekken.</li>`}
+    <li><b>Uit WhatsApp, e-mail of een andere app:</b>${PER(
+      'Houd het bestand ingedrukt en kies <b>Delen → Liedboek</b>. Dat kan ook in de bestandsverkenner, met meer bestanden tegelijk. In Adobe Acrobat tik je bovenin op de <b>deelknop</b>: deel het bestand zelf, geen link. Liedboek staat er alleen tussen als je hem als app hebt geïnstalleerd.',
+      'Open het bestand, tik op de <b>deelknop</b> en kies <b>Bewaar in Bestanden → Op mijn iPhone</b> of <b>Op mijn iPad</b>. Kies het daarna in Liedboek met <b>＋ → Bestanden kiezen</b>. Liedboek staat niet zelf in de lijst met apps: Apple laat daar alleen apps uit de App Store toe.')}</li>
     <li>Daarna kies je de map: Opwekking Akkoorden, Opwekking Bladmuziek, Muziek, OTH (Op toon hoogte) of Muzikale afspraken. Alles wat je tegelijk toevoegt, komt in die map. Staat <b>Automatisch</b> erbij? Dan verdeelt de app ze zelf.</li>
     <li><b>Meteen in een playlist?</b> Kies bij <b>Ook in een playlist?</b> voor <b>＋ Nieuwe playlist</b>, of voor een playlist die je al hebt. Kies je niets, dan komt het alleen in Liedboek. Meer hierover bij <i>Playlists</i>.</li>
     <li>Bestanden die er al in staan, slaat de app over. Op een computer kun je bestanden ook in het venster slepen.</li>
@@ -4323,7 +4328,7 @@ const MANUAL = [
     <li>Zie je geen knoppen voor toonsoort, capo en <b>Akk</b>? Dan kan de app geen akkoorden op het blad vinden, bijv. bij een foto of een scan zonder notenbalken. Lukt het niet bij een PDF met akkoorden? Probeer <b>✏️ Bewerken → Tekst uit PDF halen</b>. Voor alle liederen tegelijk: <b>Meer → Akkoorden uit PDF's halen</b>.</li></ul>`],
   ['✍️', 'Schrijven met je stylus', `<ul>
     <li>Tik in een lied op de <b>pen</b>. Er verschijnt een balk met gereedschap.</li>
-    <li>Kies <b>pen</b>, <b>markeerstift</b> of <b>gum</b>. De knop op je S Pen werkt ook als gum.</li>
+    <li>Kies <b>pen</b>, <b>markeerstift</b> of <b>gum</b>. Heeft je stylus een knop, zoals de S Pen van Samsung? Die werkt ook als gum.</li>
     <li>Kleuren: rood, blauw, groen en <b>geel</b>. Geel is doorschijnend, zodat je over de noten heen kunt arceren.</li>
     <li>Kies de dikte met de stipjes. <b>↶</b> maakt de laatste streep ongedaan, 🗑 wist alles.</li>
     <li>☝️ bepaalt of je vinger <i>tekent</i> of <i>scrollt</i>.</li>
@@ -4379,7 +4384,9 @@ const MANUAL = [
     <li>Met <b>Akk</b> in een lied zie je toch even de akkoorden.</li></ul>`],
   ['💾', 'Backup (belangrijk!)', `<ul>
     <li>Alles staat alleen op dit apparaat. Maak daarom regelmatig een backup: <b>Meer → Backup downloaden</b>.</li>
-    <li>Het bestand heet <b>liedboek-backup-datum.zip</b> en staat ${BACKUP_AT}. Zet het op Google Drive.</li>
+    <li>Het bestand heet <b>liedboek-backup-datum.zip</b> en staat meestal bij <b>Downloads</b>. Zet het ook op Google Drive.${PER(
+      'Je vindt het in de app <b>Bestanden</b> of <b>Mijn bestanden</b>, bij <b>Downloads</b>.',
+      'Je vindt het in de app <b>Bestanden</b>, meestal bij <b>Downloads</b>. Vraagt je apparaat waar het heen moet? Kies <b>Bewaar in Bestanden</b>.')}</li>
     <li>Na 2 weken zonder backup herinnert de app je eraan.</li>
     <li><b>Naar een ander apparaat?</b> Maak een backup, open Liedboek op het andere apparaat en kies <b>Meer → Backup terugzetten</b>.</li>
     <li>Terugzetten voegt alleen toe. Wat er al in staat, blijft staan.</li>
@@ -4390,7 +4397,9 @@ const MANUAL = [
     <li><b>Meer → Weergave en stylus</b>: thema (licht, donker voor op het podium, of automatisch), kruizen of mollen, lettergrootte en wat je vinger doet tijdens het schrijven.</li>
     <li><b>Meer → Mappen op het beginscherm</b>: kies welke mappen je bij Liederen ziet.</li></ul>`],
   ['🛟', 'Als er iets misgaat', `<ul>
-    ${PICK_ERROR ? `<li><b>${PICK_ERROR_Q}</b> ${PICK_ERROR}</li>` : ''}
+    <li><b>Google Drive geeft een fout of blijft laden?</b> Dat ligt meestal aan de koppeling met Google Drive, niet aan Liedboek of aan je bestanden.${PER(
+      STEPS(['Zet je apparaat uit en weer aan.', 'Open de Drive-app en kijk of je bent ingelogd.', 'Lukt het nog niet? Tik in de Drive-app bij het bestand op <b>⋮ → Downloaden</b> en kies het in Liedboek uit <b>Downloads</b>.']),
+      'Je ziet dan bijvoorbeeld <i>Content niet beschikbaar</i> of <i>Geen communicatie mogelijk met een helperapp</i>.' + STEPS(['Zet je apparaat uit en weer aan. Dat helpt meestal.', 'Open de Drive-app en kijk of je bent ingelogd.', 'Kies in Liedboek <b>Bestanden kiezen</b>, niet <i>Hele map kiezen</i>. Probeer eerst één lied.', 'Nog steeds? Verwijder de Drive-app en installeer hem opnieuw. Je bestanden blijven in Drive staan.']))}</li>
     <li>Zie je <b>Er ging iets mis</b>? Tik op <b>Naar Liederen</b> of <b>Opnieuw laden</b>. Je liederen zijn veilig.</li>
     <li>Melding dat de opslag vol is? Verwijder liederen die je niet meer nodig hebt, of maak ruimte vrij op je apparaat.</li>
     <li>Iets niet zoals verwacht? Sluit de app helemaal af en open hem opnieuw.</li></ul>`],
