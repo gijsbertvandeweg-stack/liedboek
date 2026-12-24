@@ -402,6 +402,7 @@ summary.muted{padding:11px 0}
 .afst .chev{color:var(--muted);font-size:13px}
 .afs .x{border:0;background:none;color:var(--brand);min-width:46px;min-height:46px;padding:8px 12px;border-radius:8px}
 .afs :focus-visible{outline-offset:-3px}
+.afsb.inkhost.drawing{-webkit-user-select:none;user-select:none}
 .afsb{white-space:pre-wrap;overflow-wrap:anywhere;padding:0 14px 12px 12px;font-size:16px;line-height:1.45}
 .alist{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
 .alist .row{width:100%;text-align:left;color:var(--ink);font:inherit;margin:0;cursor:pointer}
@@ -808,7 +809,8 @@ const NORM = {
     x.items = (Array.isArray(x.items) ? x.items : []).filter(i => i && typeof i === 'object' && (i.type === 'note' || i.songId));
     // Dezelfde objecten houden (geen kopieën): een open lied of venster schrijft anders in een oude kopie, en dan gaat de wijziging verloren
     x.items.forEach(i => { if (i.type === 'note') i.text = str(i.text); else { i.type = 'song'; i.transpose = parseInt(i.transpose) || 0; } });
-    const afsN = a => ({ text: str(a.text), key: str(a.key), bpm: Math.max(0, Math.min(260, parseInt(a.bpm) || 0)), form: str(a.form), section: str(a.section), skip: !!a.skip });
+    const inkN = k => k && typeof k === 'object' && !Array.isArray(k) ? (Object.keys(k).forEach(w => { if (!Array.isArray(k[w])) delete k[w]; }), { ink: k }) : {}; // zelfde object houden: daar wordt in geschreven
+    const afsN = a => ({ ...inkN(a.ink), text: str(a.text), key: str(a.key), bpm: Math.max(0, Math.min(260, parseInt(a.bpm) || 0)), form: str(a.form), section: str(a.section), skip: !!a.skip });
     x.items.forEach(i => {
       if (!i.afspraak || typeof i.afspraak !== 'object' || Array.isArray(i.afspraak)) { delete i.afspraak; return; }
       const a = i.afspraak; i.afspraak = { ...afsN(a), src: str(a.src), at: +a.at || 0, prev: (Array.isArray(a.prev) ? a.prev : []).filter(q => q && typeof q === 'object').slice(0, 5).map(q => ({ ...afsN(q), at: +q.at || 0 })) };
@@ -1458,6 +1460,7 @@ function paintStroke(c, s, k, ox = 0, oy = 0) {
   c.restore();
 }
 // Lijnen worden opgeslagen relatief aan de breedte, zodat ze meeschalen met het scherm
+let inkTick = 0; // telt elke handeling, zodat ↶ bij twee lagen (blad en afspraak) weet wat het laatst was
 function createInk(host, strokes, onChange, opts = {}) {
   host.classList.add('inkhost');
   // De laag is opgedeeld in stroken van ongeveer een scherm. Alleen een strook in beeld waar iets op staat, kost geheugen.
@@ -1542,8 +1545,8 @@ function createInk(host, strokes, onChange, opts = {}) {
   const end = e => {
     if (scr && e.pointerId === scr.id) { scr = null; return; }
     if (!cur || e.pointerId !== cur.id) return;
-    if (cur.erase) { if (cur.removed.length) { undo.push({ erase: cur.removed }); onChange(); } }
-    else { strokes.push(cur.s); undo.push({ add: cur.s }); strips.forEach(t => { if (touches(cur.s, t)) paint(t); }); clearLive(); onChange(); opts.onStroke?.(cur.s); }
+    if (cur.erase) { if (cur.removed.length) { undo.push({ erase: cur.removed, n: ++inkTick }); onChange(); } }
+    else { strokes.push(cur.s); undo.push({ add: cur.s, n: ++inkTick }); strips.forEach(t => { if (touches(cur.s, t)) paint(t); }); clearLive(); onChange(); opts.onStroke?.(cur.s); }
     cur = null;
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
@@ -1555,7 +1558,8 @@ function createInk(host, strokes, onChange, opts = {}) {
     else if (u.clear) strokes.push(...u.clear);
     redraw(); onChange();
   };
-  api.clear = () => { if (!strokes.length) return; undo.push({ clear: strokes.splice(0) }); redraw(); onChange(); };
+  api.last = () => undo.at(-1)?.n || 0;
+  api.clear = (n = ++inkTick) => { if (!strokes.length) return; undo.push({ clear: strokes.splice(0), n }); redraw(); onChange(); };
   api.destroy = () => { ro.disconnect(); seen.disconnect(); strips.forEach(t => { t.c.width = 0; }); live.width = 0; cv.remove(); live.remove(); };
   api.width = () => W;
   api.bottom = () => strokes.reduce((a, s) => { for (let i = 1; i < s.p.length; i += 3) a = Math.max(a, s.p[i]); return a; }, 0) * W;
@@ -3653,6 +3657,24 @@ function openViewer(ctx) {
     ink = createInk(host, song.ink[k], saveInk, { onPen: () => vs.drawing && drawBar() }); ink.setDrawing(vs.drawing);
   };
   cleanup.push(() => ink?.destroy());
+  // Ook op de tekst van de muzikale afspraak kun je schrijven en arceren. Dat hoort bij deze playlist, dus het staat bij de afspraak zelf.
+  // Per breedte een eigen laag: op een smaller scherm lopen de regels anders en zou de arcering naast de woorden staan.
+  let afsInk = null, afsRo = null;
+  const saveAfsInk = debounce(() => savePlaylist(pl), 600);
+  const attachAfsInk = () => {
+    afsInk?.destroy(); afsRo?.disconnect(); afsInk = afsRo = null;
+    const host = $('#body .afsb'), a = item?.afspraak, w = host?.clientWidth; if (!a || !w) return;
+    const all = a.ink ||= {}; all[w] ||= [];
+    afsInk = createInk(host, all[w], saveAfsInk, { onPen: () => vs.drawing && drawBar() }); afsInk.setDrawing(vs.drawing);
+    afsRo = new ResizeObserver(() => { if (host.isConnected && host.clientWidth && host.clientWidth !== w) attachAfsInk(); }); afsRo.observe(host);
+  };
+  cleanup.push(() => { afsInk?.destroy(); afsRo?.disconnect(); });
+  const setDrawing = on => { vs.drawing = on; ink?.setDrawing(on); afsInk?.setDrawing(on); };
+  // De knoppen ↶ en 🗑 werken op het blad en de afspraak samen
+  const bothInk = {
+    undo() { const l = [ink, afsInk].filter(Boolean), n = Math.max(0, ...l.map(x => x.last())); if (n) l.forEach(x => { if (x.last() === n) x.undo(); }); },
+    clear() { const n = ++inkTick; ink?.clear(n); afsInk?.clear(n); },
+  };
 
   const drawBar = () => {
     const sound = baseKey ? keyAfter(baseKey, vs.steps) : '';
@@ -3682,13 +3704,13 @@ function openViewer(ctx) {
     on('chT', () => { vs.chords = !vs.chords; drawAll(); });
     // de akkoorden zoals je ze nu speelt (met toon en capo), ook als ze even verborgen zijn
     on('chBook', () => chordBookDialog(hasText ? transposeText(song.content, vs.steps - vs.capo, useFlat(baseKey ? keyAfter(baseKey, vs.steps - vs.capo) : '', song.content)) : sheet ? transposeText(sheet.list.join(' '), sheetSteps(), useFlat(keyAfter(baseKey, sheetSteps()))) : ''));
-    on('drawT', () => { vs.drawing = !vs.drawing; ink?.setDrawing(vs.drawing); if (vs.drawing && !penSeen && S.settings.finger === 'auto') toast('Schrijf met je pen of vinger. Gum: 🧽 of de knop op je S Pen.', 3500); drawBar(); });
+    on('drawT', () => { setDrawing(!vs.drawing); if (vs.drawing && !penSeen && S.settings.finger === 'auto') toast('Schrijf met je pen of vinger. Gum: 🧽 of de knop op je S Pen.', 3500); drawBar(); });
     on('metroBtn', () => Metro.open(song, afsTempo()));
     on('auto', () => { vs.auto = !vs.auto; vs.auto ? startAuto() : stopAuto(); drawBar(); });
     on('sDown', () => { S.settings.speed = Math.max(1, S.settings.speed - 1); saveSettings(); drawBar(); });
     on('sUp', () => { S.settings.speed = Math.min(10, S.settings.speed + 1); saveSettings(); drawBar(); });
     on('mT', () => { vs.mode = 'text'; drawAll(); }); on('mP', () => { vs.mode = 'pdf'; drawAll(); });
-    on('fs', () => { if (vs.drawing) { vs.drawing = false; ink?.setDrawing(false); drawBar(); } setMusic(true); }); // zonder balk kun je de pen niet meer uitzetten
+    on('fs', () => { if (vs.drawing) { setDrawing(false); drawBar(); } setMusic(true); }); // zonder balk kun je de pen niet meer uitzetten
     on('delDoc', async () => { if (!await confirmDeleteSong(song)) return; await deleteSong(song); toast('Verwijderd'); go('#/songs'); });
     on('afsDoc', () => afsFromDoc(song));
     on('mkPl', async () => { const b = $('#mkPl'); b.disabled = true; b.textContent = 'Zoeken…'; try { await liturgyPlaylist(song); } finally { if (alive) drawBar(); } });
@@ -3707,7 +3729,7 @@ function openViewer(ctx) {
       toast('Opgeslagen in ' + (target || 'nieuwe toon') + ' ✔');
       route(); // opnieuw openen via route(), zodat de oude toetsen- en scherm-aan-afhandeling eerst wordt opgeruimd
     });
-    if (vs.drawing) bindInkBar($('#vbar'), () => ink, drawBar);
+    if (vs.drawing) bindInkBar($('#vbar'), () => bothInk, drawBar);
   };
   // Getransponeerd of capo: de PDF verandert niet mee, dus naar de tekst met de juiste akkoorden
   const toTextIfChanged = () => {
@@ -3732,7 +3754,8 @@ function openViewer(ctx) {
       attachInk($('#sheet'));
     }
     const pi = $('#postit'); if (pi) { paintPostit(pi, song.postitInk); pi.onclick = openPostit; }
-    if (item) bindAfsBlock(body, pl, ctx.index, () => { const b = $('#metroBtn'); if (b) b.innerHTML = METRO_ICON + (afsTempo() || songTempo(song) ? ' ' + esc(afsTempo() || songTempo(song)) : ''); });
+    attachAfsInk();
+    if (item) bindAfsBlock(body, pl, ctx.index, () => { attachAfsInk(); const b = $('#metroBtn'); if (b) b.innerHTML = METRO_ICON + (afsTempo() || songTempo(song) ? ' ' + esc(afsTempo() || songTempo(song)) : ''); });
   };
   const openPostit = () => postitDialog(song, drawBody);
   const drawAll = () => { drawBar(); drawBody(); };
@@ -4400,7 +4423,8 @@ const MANUAL = [
     <li>Kleuren: rood, blauw, groen en <b>geel</b>. Geel is doorschijnend, zodat je over de noten heen kunt arceren.</li>
     <li>Kies de dikte met de stipjes. <b>↶</b> maakt de laatste streep ongedaan, 🗑 wist alles.</li>
     <li>☝️ bepaalt of je vinger <i>tekent</i> of <i>scrollt</i>.</li>
-    <li>Wat je schrijft, hoort bij die weergave: wat je op de PDF schrijft, zie je niet in de tekst, en andersom.</li></ul>`],
+    <li>Wat je schrijft, hoort bij die weergave: wat je op de PDF schrijft, zie je niet in de tekst, en andersom.</li>
+    <li><b>Muzikale afspraken arceren:</b> staat er een afspraak boven het lied in je playlist? Met de pen aan kun je ook in die tekst schrijven en arceren, bijv. met de <b>markeerstift</b>. Dat hoort bij die playlist. Pas je de afspraak aan, dan schuift je arcering mee met de regel. Op een regel waarvan de tekst verandert, vervalt hij. Op een scherm met een andere breedte zie je hem niet, omdat de regels daar anders lopen.</li></ul>`],
   ['📋', 'Playlists', `<ul>
     <li>Ga naar <b>Playlists</b> en tik op <b>＋</b>. Kies daar hoe je begint:</li>
     <li><b>Uit een PDF of Word-bestand:</b> kies een bestand dat je hebt opgeslagen. Is het een liturgie? Dan zoekt de app de liederen erin op en vink je aan wat erin komt. Kies je bestanden met liederen, dan komen ze samen in de nieuwe playlist.</li>
@@ -4974,9 +4998,36 @@ function stepsToKey(song, key) {
   if (a === undefined || b === undefined) return null;
   let d = ((b - a) % 12 + 12) % 12; if (d > 6) d -= 12; return d;
 }
-function afsApply(it, fresh, src) {
-  const old = afsFields(it.afspraak), prev = it.afspraak?.prev || [];
-  it.afspraak = { ...fresh, src: src || '', at: Date.now(), prev: old && !afsSame(old, fresh) ? [{ ...old, at: it.afspraak.at || 0 }, ...prev].slice(0, 5) : prev };
+// Wat op de afspraak geschreven is, schuift mee als de tekst verandert: elke streep blijft bij zijn eigen regel.
+// Een streep op een regel die weg is of anders is geworden, vervalt (die staat nog wel bij de vorige versie).
+function afsMoveInk(ink, from, to) {
+  if (!ink || from === to) return ink;
+  const map = new Map(); let i = 0, j = 0, del = [], add = [];
+  const A = from.split('\n'), B = to.split('\n');
+  const pair = () => { del.forEach((d, k) => { const n = add[k]; if (n !== undefined && A[d].trim() && B[n].startsWith(A[d].trimEnd())) map.set(d, n); }); del = []; add = []; }; // aan een regel is iets toegevoegd
+  for (const [t] of lineDiff(from, to)) { if (t === '=') { pair(); map.set(i++, j++); } else if (t === '-') del.push(i++); else add.push(j++); }
+  pair();
+  const out = {};
+  for (const [w, strokes] of Object.entries(ink)) {
+    if (!strokes.length) continue;
+    const tops = lines => {
+      const el = document.createElement('div'); el.className = 'afsb'; el.style.cssText = `position:absolute;visibility:hidden;left:0;top:0;width:${+w}px`;
+      el.innerHTML = lines.map(l => `<div>${esc(l) || '&nbsp;'}</div>`).join(''); document.body.append(el);
+      const y = [...el.children].map(c => c.offsetTop); el.remove(); return y;
+    };
+    const a = tops(A), b = tops(B);
+    out[w] = strokes.flatMap(s => {
+      let y0 = Infinity, y1 = -Infinity; for (let k = 1; k < s.p.length; k += 3) { y0 = Math.min(y0, s.p[k]); y1 = Math.max(y1, s.p[k]); }
+      const mid = (y0 + y1) / 2 * w, line = Math.max(0, a.findLastIndex(t => t <= mid)), n = map.get(line); if (n === undefined) return [];
+      const d = (b[n] - a[line]) / w; return [{ ...s, p: s.p.map((v, k) => k % 3 === 1 ? v + d : v) }];
+    });
+  }
+  return out;
+}
+function afsApply(it, fresh, src, ownInk) {
+  const old = afsFields(it.afspraak), prev = it.afspraak?.prev || [], was = it.afspraak?.ink;
+  const ink = ownInk || (old && afsMoveInk(was, old.text, fresh.text));
+  it.afspraak = { ...fresh, ...(ink ? { ink } : {}), src: src || '', at: Date.now(), prev: old && !afsSame(old, fresh) ? [{ ...old, ...(was ? { ink: structuredClone(was) } : {}), at: it.afspraak.at || 0 }, ...prev].slice(0, 5) : prev };
 }
 async function afsprakenDialog(pl, doc) {
   const text = await litText(doc), P = parseAfspraken(text);
@@ -5118,7 +5169,7 @@ function afspraakDialog(pl, idx, after) {
   };
   $('#afDel', m)?.addEventListener('click', async () => { if (await confirmBox('Afspraak weghalen?', 'De afspraak bij dit lied wordt weggehaald. Het lied blijft in de playlist.', 'Weghalen', 'Annuleren', true)) { delete it.afspraak; await done(); } });
   $$('[data-back]', m).forEach(b => b.onclick = async () => {
-    const p = prev[+b.dataset.back]; afsApply(it, afsFields(p), 'terug'); it.afspraak.prev = it.afspraak.prev.filter(x => x !== p);
+    const p = prev[+b.dataset.back]; afsApply(it, afsFields(p), 'terug', p.ink); it.afspraak.prev = it.afspraak.prev.filter(x => x !== p);
     await done(); toast('Vorige versie teruggezet ✔');
   });
 }
