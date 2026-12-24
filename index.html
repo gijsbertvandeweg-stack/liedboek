@@ -2753,13 +2753,13 @@ const NET_LOGIN_ERR = 'In dit adres staat een gebruikersnaam of wachtwoord (het 
 // Ingetypt adres controleren. Alleen https:// en http:// mogen; zonder begin wordt het https://
 function netUrl(raw) {
   const t = String(raw ?? '').trim();
-  if (!t) return { error: 'Vul eerst een adres in, bijv. my.hidrive.com' };
+  if (!t) return { error: 'Vul eerst een adres in, bijv. www.voorbeeld.nl' };
   const typed = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(t); // 'server.nl:8080' heeft een poort, geen begin zoals https:
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(t) && /^[^/?#]*@/.test(t)) return { error: NET_LOGIN_ERR };
   let u; try { u = new URL(typed ? t : 'https://' + t); } catch { return { error: 'Dit is geen geldig internetadres. Kijk of er een typfout in staat.' }; }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return { error: 'Dit soort adres kan niet. Gebruik een adres dat begint met https://' };
   if (u.username || u.password) return { error: NET_LOGIN_ERR };
-  if (!typed && !u.hostname.includes('.') && u.hostname !== 'localhost') return { error: 'Dit lijkt geen internetadres. Het ziet er zo uit: my.hidrive.com' };
+  if (!typed && !u.hostname.includes('.') && u.hostname !== 'localhost') return { error: 'Dit lijkt geen internetadres. Het ziet er zo uit: www.voorbeeld.nl' };
   return { u };
 }
 const netHasLogin = u => /[?&#;](?:pass(?:word|wd|phrase)?|pwd?|wachtwoord|user(?:name|id)?|gebruiker(?:snaam)?|login)=[^&;]/i.test(u.search + u.hash);
