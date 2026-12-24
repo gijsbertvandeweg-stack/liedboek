@@ -343,6 +343,15 @@ html.music .mx.los{display:grid;place-items:center;position:fixed;right:calc(12p
 @media(max-width:900px){.halsbox{--p:4px}.hals{--c:calc((100vw - 11px)/23)}.hals .nt b{width:28px;height:28px;font-size:13px}.hals .nt.x b{font-size:12px}}
 @media(max-width:719px){.hals{--c:38px}.hals .nt b{width:31px;height:31px}}
 .hals .nt:focus-visible{outline:3px solid var(--mark);outline-offset:-3px}
+/* Bewerken: minder gebruikte velden ingeklapt */
+.more{margin:16px 0 4px;border:1px solid var(--line);border-radius:14px;background:var(--card);padding:0 14px}
+.more[open]{padding-bottom:14px}
+.more summary{list-style:none;cursor:pointer;min-height:52px;padding:8px 0;display:flex;align-items:center;gap:10px;font-weight:700}
+.more summary span{min-width:0}
+.more summary small{display:block;font-weight:400;font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.more summary::-webkit-details-marker{display:none}
+.more summary::after{content:'';margin:0 4px 0 auto;width:9px;height:9px;flex:none;border-right:2.5px solid var(--muted);border-bottom:2.5px solid var(--muted);transform:rotate(-45deg);transition:transform .25s var(--ease)}
+.more[open] summary::after{transform:rotate(45deg)}
 /* handleiding */
 .manual details.card{padding:0;overflow:hidden;margin-bottom:8px}
 summary.muted{padding:11px 0}
@@ -976,6 +985,16 @@ function firstChord(text) {
 }
 // "72" wordt "72 bpm"; een tempo in woorden blijft zoals het is
 function bpmText(t) { t = String(t || '').trim(); const m = t.match(/^(\d+(?:[.,]\d+)?)\s*(?:bpm)?$/i); if (!m) return t; const n = Math.round(parseFloat(m[1].replace(',', '.'))); return n ? n + ' bpm' : ''; }
+// Tempo van een lied: wat is ingevuld gaat voor. Anders het tempo bovenaan de tekst: "84 bpm", "bpm: 84", "Tempo 84" of "♩ = 84".
+// Net als de toonsoort wordt het afgeleid en niet bewaard: het volgt de tekst, ook bij liederen die er al in staan.
+function textTempo(text) {
+  for (const l of String(text || '').slice(0, 1500).split('\n').filter(x => x.trim()).slice(0, 12)) {
+    const m = l.match(/(?:^|[^\d.,])(\d{2,3})(?:[.,]\d+)?\s*bpm\b/i) || l.match(/(?:\bbpm|\btempo|♩)\s*[:=]?\s*(\d{2,3})(?![\d/])/i), n = m ? +m[1] : 0;
+    if (n >= 30 && n <= 260) return String(n);
+  }
+  return '';
+}
+function songTempo(song) { return String(song.tempo || '').trim() || (mapOf(song) === 'afspraken' ? '' : textTempo(song.content)); }
 function songKey(song) { return keyFromChord(song.key) || keyFromChord(firstChord(song.content)); }
 // Volgorde op toonsoort: C, Cm, C#, C#m … Bm. C# en Db klinken gelijk en krijgen hetzelfde nummer. Geen toonsoort (of een document met afspraken): 99
 function keyRank(song) {
@@ -1371,7 +1390,7 @@ const Metro = {
   tap() { const now = performance.now(); this.taps = this.taps.filter(t => now - t < 2500); this.taps.push(now); if (this.taps.length >= 2) this.setBpm(60000 / ((this.taps[this.taps.length - 1] - this.taps[0]) / (this.taps.length - 1))); },
   forSong(song, bpm) {
     this.song = song || null;
-    if (song) { const t = parseInt(bpm || song.tempo); if (t) this.bpm = Math.max(30, Math.min(260, t)); if (TIME_BEATS[song.time]) this.beats = TIME_BEATS[song.time]; }
+    if (song) { const t = parseInt(bpm || songTempo(song)); if (t) this.bpm = Math.max(30, Math.min(260, t)); if (TIME_BEATS[song.time]) this.beats = TIME_BEATS[song.time]; }
     this.update();
   },
   open(song, bpm) {
@@ -3313,7 +3332,7 @@ VIEWS.songs = () => {
     let last = null;
     $('#list').innerHTML = list.map(s => {
       const n = byKey && ui.key === '' ? ranks.get(s) : null, head = n !== last ? `<h3 class="kh">${esc(keyName(names[n]))}</h3>` : ''; last = n; // kopje per toonsoort
-      const sub = [hit(s.artist, q), hit(s.tags, q)].filter(Boolean).join(' · '), doc = mapOf(s) === 'afspraken', key = doc ? '' : songKey(s), bpm = doc ? '' : bpmText(s.tempo); // tweede regel alleen als er iets te melden is
+      const sub = [hit(s.artist, q), hit(s.tags, q)].filter(Boolean).join(' · '), doc = mapOf(s) === 'afspraken', key = doc ? '' : songKey(s), bpm = doc ? '' : bpmText(songTempo(s)); // tweede regel alleen als er iets te melden is
       return head + `<div class="swipe" data-id="${s.id}"><a class="row" href="#/song/${s.id}" draggable="false"><span class="num ${s.number ? '' : 'empty'}">${hit(s.number, q)}</span>
       <div class="main"><div class="t">${hit(s.title || '(zonder titel)', q)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>
       ${hasPostit(s) ? '<span class="tag" title="Post-it">🗒️</span>' : ''}${s.ink && Object.values(s.ink).some(a => a && a.length) ? '<span class="tag">✍️</span>' : ''}${bpm ? `<span class="tag">${esc(bpm)}</span>` : ''}${key ? `<span class="tag key" title="Toonsoort">${esc(key)}</span>` : ''}</a></div>`;
@@ -3644,7 +3663,7 @@ function openViewer(ctx) {
       <div class="grp${vs.capo ? ' capo-on' : ''}"><select id="capo" title="Capo">${Array.from({ length: 10 }, (_, i) => `<option value="${i}" ${i === vs.capo ? 'selected' : ''}>${i ? 'Capo ' + i : 'Geen capo'}</option>`).join('')}</select></div>` : ''}
       ${textMode ? '<div class="grp"><button id="fDown" title="Kleiner">A−</button><button id="fUp" title="Groter">A+</button></div>' : ''}
       ${hasText && textMode ? `<div class="grp"><button id="chT" class="${vs.chords ? 'on' : ''}" title="${zang ? 'Zangersweergave staat aan. Tik om bij dit lied toch de akkoorden te zien.' : 'Akkoorden tonen/verbergen'}">Akk</button></div>` : ''}
-      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${afsTempo() || song.tempo ? ' ' + esc(afsTempo() || song.tempo) : ''}</button><button id="chBook" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek"><span class="chordico">${chordIco()}</span></button>
+      <div class="grp"><button id="drawT" class="${vs.drawing ? 'on' : ''}" title="Schrijven met stylus" aria-label="Schrijven">${ico('write')}</button><button id="metroBtn" title="Metronoom">${METRO_ICON}${afsTempo() || songTempo(song) ? ' ' + esc(afsTempo() || songTempo(song)) : ''}</button><button id="chBook" title="Akkoordenboek: typ een akkoord en zie hoe je het speelt" aria-label="Akkoordenboek"><span class="chordico">${chordIco()}</span></button>
         <button id="auto" class="${vs.auto ? 'on' : ''}" title="Automatisch scrollen" aria-label="Automatisch scrollen">${ico(vs.auto ? 'pause' : 'down')}</button>${vs.auto ? `<button id="sDown">−</button><span class="muted" style="min-width:18px;text-align:center">${S.settings.speed}</span><button id="sUp">+</button>` : ''}</div>
       ${(hasText || lyr) && song.pdfId ? `<div class="grp"><button id="mT" class="${textMode ? 'on' : ''}">Tekst</button><button id="mP" class="${!textMode ? 'on' : ''}">${ATTACH_LABEL[attachKind(song)]}</button></div>` : ''}
       ${mapOf(song) === 'afspraken' ? `<div class="grp"><button id="mkPl" title="Maak een playlist van de liederen in deze liturgie">${ico('list', 20)} Playlist maken</button></div><div class="grp"><button id="afsDoc" title="De afspraken per lied koppelen aan een playlist">🎵 Afspraken koppelen</button></div>` : ''}
@@ -3713,7 +3732,7 @@ function openViewer(ctx) {
       attachInk($('#sheet'));
     }
     const pi = $('#postit'); if (pi) { paintPostit(pi, song.postitInk); pi.onclick = openPostit; }
-    if (item) bindAfsBlock(body, pl, ctx.index, () => { const b = $('#metroBtn'); if (b) b.innerHTML = METRO_ICON + (afsTempo() || song.tempo ? ' ' + esc(afsTempo() || song.tempo) : ''); });
+    if (item) bindAfsBlock(body, pl, ctx.index, () => { const b = $('#metroBtn'); if (b) b.innerHTML = METRO_ICON + (afsTempo() || songTempo(song) ? ' ' + esc(afsTempo() || songTempo(song)) : ''); });
   };
   const openPostit = () => postitDialog(song, drawBody);
   const drawAll = () => { drawBar(); drawBody(); };
@@ -3877,13 +3896,14 @@ VIEWS.edit = (id, startMap) => {
   app.innerHTML = `<header class="top"><a class="icon plain" href="${isNew ? '#/songs' : '#/song/' + song.id}" aria-label="Sluiten">${ico('close')}</a><h1>${isNew ? (afs ? 'Nieuwe afspraak' : 'Nieuw lied') : 'Bewerken'}</h1><button class="btn" id="save">Opslaan</button></header>
   <div class="wrap">
     <label class="f">Titel</label><input type="text" id="e_title" value="${esc(song.title)}" placeholder="${afs ? 'Bijv. Afspraken kerstdienst' : 'Titel van het lied'}">
-    <div class="grid2"><div><label class="f">Artiest / bron</label><input type="text" id="e_artist" value="${esc(song.artist)}"></div>
-      <div><label class="f">Opwekking-nummer</label><input type="text" inputmode="numeric" id="e_number" value="${esc(song.number)}" placeholder="bijv. 733"></div></div>
-    <div class="grid4"><div><label class="f">Toonsoort</label><select id="e_key">${keys.map(k => `<option ${k === song.key ? 'selected' : ''} value="${k}">${k || '— automatisch —'}</option>`).join('')}</select></div>
-      <div><label class="f">Tempo (BPM)</label><input type="text" inputmode="numeric" id="e_tempo" value="${esc(song.tempo)}" placeholder="bijv. 72"></div>
-      <div><label class="f">Maatsoort</label><select id="e_time"><option value="">—</option>${Object.keys(TIME_BEATS).map(t => `<option ${t === song.time ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <div><label class="f">Map</label><select id="e_map">${MAPS.map(k => `<option value="${k}">${BANKS[k]}</option>`).join('')}</select></div></div>
-    <label class="f">Labels (bijv. kerst, avondmaal, snel)</label><input type="text" id="e_tags" value="${esc(song.tags)}">
+    <div class="grid4"><div><label class="f" for="e_number">Opwekking-nr.</label><input type="text" inputmode="numeric" id="e_number" value="${esc(song.number)}" placeholder="bijv. 733"></div>
+      <div><label class="f" for="e_map">Map</label><select id="e_map">${MAPS.map(k => `<option value="${k}">${BANKS[k]}</option>`).join('')}</select></div>
+      <div><label class="f" for="e_key">Toonsoort</label><select id="e_key">${keys.map(k => `<option ${k === song.key ? 'selected' : ''} value="${k}">${k || '— automatisch —'}</option>`).join('')}</select></div>
+      <div><label class="f" for="e_tempo">Tempo (BPM)</label><input type="text" inputmode="numeric" id="e_tempo" value="${esc(songTempo(song))}" placeholder="bijv. 72"></div></div>
+    <details class="more"><summary><span>Meer gegevens<small>${esc([song.artist, song.time, song.tags].filter(Boolean).join(' · ') || 'Artiest, maatsoort en labels')}</small></span></summary>
+      <div class="grid2"><div><label class="f" for="e_artist">Artiest / bron</label><input type="text" id="e_artist" value="${esc(song.artist)}"></div>
+      <div><label class="f" for="e_time">Maatsoort</label><select id="e_time"><option value="">—</option>${Object.keys(TIME_BEATS).map(t => `<option ${t === song.time ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+      <label class="f" for="e_tags">Labels (bijv. kerst, avondmaal, snel)</label><input type="text" id="e_tags" value="${esc(song.tags)}"></details>
     <div style="display:flex;align-items:center;gap:8px;margin:14px 0 8px"><label class="f" style="flex:1;margin:0">Tekst met akkoorden</label>
       <button class="chip" id="prevBtn">👁 Voorbeeld</button><button class="chip" id="helpBtn">❓ Uitleg</button></div>
     <div id="helpBox" class="help" hidden>Twee manieren, ze werken allebei:
@@ -3909,10 +3929,17 @@ Opmerking: {c: 2x spelen}</div>
     ${isNew ? '' : `<button class="btn danger" id="del" style="margin:10px 0 40px">${afs ? 'Verwijderen' : 'Lied verwijderen'}</button>`}
   </div>`;
   $('#e_map').value = mapOf(song);
+  // Tempo uit de tekst niet vastzetten: alleen bewaren wat je zelf invult of verandert
+  let autoTempo = song.tempo ? '' : songTempo(song);
+  const tempoIn = () => { const v = $('#e_tempo').value.trim(); return v === autoTempo ? '' : v; };
+  const showTempo = () => { // tekst veranderd: het tempo gaat mee, zolang je zelf niets hebt ingevuld
+    if (tempoIn()) return;
+    $('#e_tempo').value = autoTempo = $('#e_map').value === 'afspraken' ? '' : textTempo($('#e_content').value);
+  };
   const read = () => setMap(Object.assign(song, {
     textFromPdf: song.textFromPdf && $('#e_content').value.replace(/\s+$/, '') === (song.content || '').replace(/\s+$/, ''),
     title: $('#e_title').value.trim() || 'Zonder titel', artist: $('#e_artist').value.trim(), number: $('#e_number').value.trim(),
-    key: $('#e_key').value, tempo: $('#e_tempo').value.trim(), time: $('#e_time').value, tags: $('#e_tags').value.trim(),
+    key: $('#e_key').value, tempo: tempoIn(), time: $('#e_time').value, tags: $('#e_tags').value.trim(),
     content: $('#e_content').value.replace(/\s+$/, ''), notes: $('#e_notes').value,
   }), $('#e_map').value);
   const pagesIn = () => { const pe = $('#e_pages'); return pe ? parsePages(pe.value) : song.pages; };
@@ -3921,7 +3948,7 @@ Opmerking: {c: 2x spelen}</div>
   $('#e_number').oninput = e => { if (e.target.value.trim() && $('#e_map').value === 'overig') $('#e_map').value = song.pdfId ? 'opwBl' : 'opwAk'; };
   $('#helpBtn').onclick = () => { $('#helpBox').hidden = !$('#helpBox').hidden; };
   $('#prevBtn').onclick = () => { const b = $('#prevBox'); b.hidden = !b.hidden; $('#prevSheet').innerHTML = renderSong($('#e_content').value); };
-  $('#e_content').oninput = debounce(() => { if (!$('#prevBox').hidden) $('#prevSheet').innerHTML = renderSong($('#e_content').value); }, 250);
+  $('#e_content').oninput = debounce(() => { showTempo(); if (!$('#prevBox').hidden) $('#prevSheet').innerHTML = renderSong($('#e_content').value); }, 250);
   $('#save').onclick = async () => {
     if (pagesBad()) { $('#e_pages').focus(); return toast("Typ de pagina's zo: 3-4 (of laat het leeg)", 3500); }
     read(); if ($('#e_pages')) setPages(song, pagesIn()); await saveSong(song); toast('Opgeslagen ✔'); go('#/song/' + song.id);
@@ -3946,7 +3973,7 @@ Opmerking: {c: 2x spelen}</div>
   const pt = $('#pdfText'); if (pt) pt.onclick = async () => {
     if ($('#e_content').value.trim() && !await confirmBox('Tekst vervangen?', 'De huidige tekst wordt vervangen door de tekst uit de PDF.', 'Vervangen')) return;
     if (pagesBad()) return toast("Typ de pagina's zo: 3-4 (of laat het leeg)", 3500);
-    try { const f = await DB.get('files', song.pdfId); $('#e_content').value = await pdfSongText(song, f.data, pagesIn()); toast('Tekst opgehaald – controleer even of de akkoorden goed staan'); } catch (e) { toast('Lukte niet: ' + e.message); }
+    try { const f = await DB.get('files', song.pdfId); $('#e_content').value = await pdfSongText(song, f.data, pagesIn()); showTempo(); toast('Tekst opgehaald – controleer even of de akkoorden goed staan'); } catch (e) { toast('Lukte niet: ' + e.message); }
   };
   const pd = $('#pdfDel'); if (pd) pd.onclick = async () => {
     if (!await confirmBox('Bestand verwijderen?', 'De PDF of foto wordt van dit lied verwijderd. De tekst blijft staan.', 'Verwijderen')) return;
@@ -4303,7 +4330,7 @@ const MANUAL = [
     <li>Zoek op titel, nummer, artiest, label of een stukje tekst.</li>
     <li>Hoofdletters en accenten maken bij het zoeken niet uit: <i>elan</i> vindt ook <i>Élan</i>.</li>
     <li>Met de knoppen bovenin kies je een map, bijv. <b>Opwekking Akkoorden</b>.</li>
-    <li>Rechts in de lijst zie je het <b>tempo</b> (bpm) en de <b>toonsoort</b> van een lied. Is iets niet bekend, dan blijft die plek leeg. Zelf invullen of verbeteren? Open het lied en tik op ✏️ <b>Bewerken</b>.</li>
+    <li>Rechts in de lijst zie je het <b>tempo</b> (bpm) en de <b>toonsoort</b> van een lied. Staat het tempo bovenaan de tekst (bijv. <i>84 bpm</i>), dan neemt de app het vanzelf over. Is iets niet bekend, dan blijft die plek leeg. Zelf invullen of verbeteren? Open het lied en tik op ✏️ <b>Bewerken</b>.</li>
     <li>Sorteren doe je met de knop naast het zoekveld: <b>A–Z</b>, <b>Nummer</b>, <b>Recent</b> of <b>Toonsoort</b>.</li>
     <li><b>Zoeken op toonsoort:</b> kies <b>Toonsoort</b>. De liederen staan dan per toon bij elkaar, en er verschijnt een rij met tonen. Tik op bijvoorbeeld <b>G</b> en je ziet alleen de liederen in G. Met <b>Alle tonen</b> zie je alles weer. Majeur en mineur (G en Gm) staan apart. Liederen zonder bekende toon vind je bij <b>Geen toonsoort</b>.</li>
     <li>Handig voor een dienst: kies eerst een map en dan een toon, zo vind je snel liederen die goed op elkaar aansluiten.</li>
@@ -4324,7 +4351,7 @@ const MANUAL = [
     <li><b>Volledig scherm</b>: de knop met de vier hoekjes. Je ziet dan alleen de muziek. In een playlist blijven onderin het <b>vorige</b> en <b>volgende</b> lied staan, en vegen en het pedaal werken gewoon. Ook je post-it en de afspraken zijn dan even weg. Terug? Tik onderin op de knop met de hoekjes.</li>
     <li>Getransponeerd? Met <b>💾 Opslaan in …</b> bewaar je de nieuwe toonsoort vast.</li>
     <li>Tik op een akkoord in de tekst om te zien hoe je het speelt.</li>
-    <li>Rechtsboven: 🗒️ <b>post-it</b> bij het lied, en ✏️ <b>Bewerken</b> (titel, nummer, toonsoort, tempo, maatsoort, labels en map).</li>
+    <li>Rechtsboven: 🗒️ <b>post-it</b> bij het lied, en ✏️ <b>Bewerken</b> (titel, nummer, map, toonsoort, tempo en tekst; artiest, maatsoort en labels staan onder <b>Meer gegevens</b>).</li>
     <li>Zie je geen knoppen voor toonsoort, capo en <b>Akk</b>? Dan kan de app geen akkoorden op het blad vinden, bijv. bij een foto of een scan zonder notenbalken. Lukt het niet bij een PDF met akkoorden? Probeer <b>✏️ Bewerken → Tekst uit PDF halen</b>. Voor alle liederen tegelijk: <b>Meer → Akkoorden uit PDF's halen</b>.</li></ul>`],
   ['✍️', 'Schrijven met je stylus', `<ul>
     <li>Tik in een lied op de <b>pen</b>. Er verschijnt een balk met gereedschap.</li>
