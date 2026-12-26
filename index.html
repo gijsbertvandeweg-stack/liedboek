@@ -218,6 +218,7 @@ body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(
 .vbar select{width:auto;min-height:0;padding:6px 28px 6px 10px;border:0;border-radius:8px;font-size:15px;font-weight:700;background-color:transparent;background-position:right 7px center}
 .vrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 /* Titel en knoppenbalk blijven samen staan als je scrolt. Op een liggende telefoon alleen de titel, anders blijft er te weinig muziek over. */
+#body,.notepage{touch-action:manipulation} /* 2x tikken bladert, dus dan niet inzoomen; met twee vingers kan dat nog wel */
 .kop{position:sticky;top:0;z-index:5}
 .kop .vbar{position:static}
 @media(max-height:499px){.kop{display:contents}.kop .vbar{position:sticky}}
@@ -1528,10 +1529,29 @@ function createInk(host, strokes, onChange, opts = {}) {
     const l = live.getContext('2d'); l.clearRect(0, 0, cw, ch); paintStroke(l, cur.s, W * d, 0, -top * d);
   };
   const clearLive = () => { live.getContext('2d').clearRect(0, 0, live.width, live.height); };
+  // Schrijven met de pen aan en je vinger scrollt: het scherm mag dan niet zelf scrollen (anders schuift het mee met de pen).
+  // Daarom doen we het hier na, één keer per beeld, en met uitrollen als je loslaat.
+  const box = () => opts.scroller || document.scrollingElement;
+  let roll = 0, want = 0;
+  const place = y => { const b = box(); want = Math.max(0, Math.min(b.scrollHeight - b.clientHeight, y)); b.scrollTop = want; };
+  const stopRoll = () => { if (roll) cancelAnimationFrame(roll); roll = 0; };
+  const follow = () => { roll = 0; if (scr?.dy) { const d = scr.dy; scr.dy = 0; place(want + d); } };
+  const letGo = s => {
+    stopRoll(); if (s.dy) place(want + s.dy);
+    const now = performance.now(), a = s.log.find(x => now - x[0] < 100), z = s.log.at(-1); if (!a || z[0] - a[0] < 8 || now - z[0] > 60) return;
+    let v = Math.max(-5, Math.min(5, (a[1] - z[1]) / (z[0] - a[0]))), last = now; if (Math.abs(v) < .1 || REDUCED()) return; // punten per milliseconde
+    const step = t => {
+      if (Math.abs(box().scrollTop - want) > 2) { roll = 0; return; } // intussen bladert iets anders
+      const dt = Math.max(0, Math.min(50, t - last)), was = want; last = t; place(want + v * dt); v *= Math.exp(-dt / 325);
+      roll = Math.abs(v) > .02 && (want !== was || !dt) ? requestAnimationFrame(step) : 0;
+    };
+    roll = requestAnimationFrame(step);
+  };
   cv.addEventListener('pointerdown', e => {
     if (!api.drawing) return;
+    stopRoll();
     if (e.pointerType === 'pen' && !penSeen) { penSeen = true; localStorage.setItem('liedboek-pen', '1'); opts.onPen?.(); }
-    if (e.pointerType === 'touch' && !fingerDraws()) { if (!cur) scr = { id: e.pointerId, y: e.clientY }; return; }
+    if (e.pointerType === 'touch' && !fingerDraws()) { if (!cur) { scr = { id: e.pointerId, y: e.clientY, dy: 0, log: [[performance.now(), e.clientY]] }; want = box().scrollTop; } return; }
     if (cur) return; // één lijn tegelijk: handpalm wordt genegeerd
     e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { }
     const pref = S.settings.ink, pt = pos(e);
@@ -1542,7 +1562,7 @@ function createInk(host, strokes, onChange, opts = {}) {
     drawLive();
   });
   cv.addEventListener('pointermove', e => {
-    if (scr && e.pointerId === scr.id) { (opts.scroller || window).scrollBy(0, scr.y - e.clientY); scr.y = e.clientY; return; }
+    if (scr && e.pointerId === scr.id) { scr.dy += scr.y - e.clientY; scr.y = e.clientY; scr.log.push([performance.now(), e.clientY]); if (scr.log.length > 20) scr.log.shift(); roll ||= requestAnimationFrame(follow); return; }
     if (!cur || e.pointerId !== cur.id) return;
     e.preventDefault();
     const evs = e.getCoalescedEvents?.();
@@ -1550,14 +1570,14 @@ function createInk(host, strokes, onChange, opts = {}) {
     if (!cur.erase) drawLive();
   });
   const end = e => {
-    if (scr && e.pointerId === scr.id) { scr = null; return; }
+    if (scr && e.pointerId === scr.id) { const s = scr; scr = null; if (e.type === 'pointerup') letGo(s); else stopRoll(); return; }
     if (!cur || e.pointerId !== cur.id) return;
     if (cur.erase) { if (cur.removed.length) { undo.push({ erase: cur.removed, n: ++inkTick }); onChange(); } }
     else { strokes.push(cur.s); undo.push({ add: cur.s, n: ++inkTick }); strips.forEach(t => { if (touches(cur.s, t)) paint(t); }); clearLive(); onChange(); opts.onStroke?.(cur.s); }
     cur = null;
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-  api.setDrawing = on => { api.drawing = on; host.classList.toggle('drawing', on); if (!on) live.width = live.height = 0; };
+  api.setDrawing = on => { stopRoll(); api.drawing = on; host.classList.toggle('drawing', on); if (!on) live.width = live.height = 0; };
   api.undo = () => {
     const u = undo.pop(); if (!u) return;
     if (u.add) { const i = strokes.lastIndexOf(u.add); if (i >= 0) strokes.splice(i, 1); }
@@ -1567,7 +1587,7 @@ function createInk(host, strokes, onChange, opts = {}) {
   };
   api.last = () => undo.at(-1)?.n || 0;
   api.clear = (n = ++inkTick) => { if (!strokes.length) return; undo.push({ clear: strokes.splice(0), n }); redraw(); onChange(); };
-  api.destroy = () => { ro.disconnect(); seen.disconnect(); strips.forEach(t => { t.c.width = 0; }); live.width = 0; cv.remove(); live.remove(); };
+  api.destroy = () => { stopRoll(); ro.disconnect(); seen.disconnect(); strips.forEach(t => { t.c.width = 0; }); live.width = 0; cv.remove(); live.remove(); };
   api.width = () => W;
   api.bottom = () => strokes.reduce((a, s) => { for (let i = 1; i < s.p.length; i += 3) a = Math.max(a, s.p[i]); return a; }, 0) * W;
   resize(); return api;
@@ -3799,9 +3819,20 @@ function openViewer(ctx) {
   $('#noteBtn').onclick = openPostit;
 
   // Automatisch scrollen
-  let raf = null, last = 0, acc = 0;
-  function startAuto() { stopAuto(); last = performance.now(); const step = t => { acc += (t - last) * S.settings.speed * 0.012; last = t; if (acc >= 1) { window.scrollBy(0, Math.floor(acc)); acc -= Math.floor(acc); } raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); }
-  function stopAuto() { if (raf) cancelAnimationFrame(raf); raf = null; }
+  let raf = null;
+  function startAuto() {
+    stopAuto(); let last = performance.now(), want = null; // want: de precieze plek. Scrollen gaat alleen per heel punt en dat zie je schokken, dus het deel achter de komma schuift #body zelf.
+    const el = $('#body'), part = v => { const d = window.devicePixelRatio || 1; el.style.transform = v ? `translateY(${-Math.floor(v * d) / d}px)` : ''; };
+    el.style.willChange = 'transform';
+    const step = t => {
+      const dt = Math.max(0, Math.min(100, t - last)); last = t;
+      if (t < autoHold) { want = null; part(0); } // het pedaal of 2x tikken is even aan het bladeren
+      else { if (want === null || Math.abs(window.scrollY - want) > 2) want = window.scrollY; want += dt * S.settings.speed * 0.012; const y = Math.floor(want); window.scrollTo(0, y); part(Math.abs(window.scrollY - y) < 1 ? want - y : 0); }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  }
+  function stopAuto() { if (raf) cancelAnimationFrame(raf); raf = null; const el = $('#body'); if (el) el.style.transform = el.style.willChange = ''; }
   cleanup.push(stopAuto);
 
   // Playlist: vorige/volgende, pijltjestoetsen, voetpedaal en vegen
@@ -3822,6 +3853,7 @@ function openViewer(ctx) {
   };
   const onKey = pedalHandler(pl ? goto : null, songEnd);
   document.addEventListener('keydown', onKey); cleanup.push(() => document.removeEventListener('keydown', onKey));
+  doubleTap(() => onKey.step(1, true), () => vs.drawing && fingerDraws());
   if (pl) { swipeTurn(goto, () => vs.drawing); bindNums(pl, ctx.index); }
 }
 /* De knop Nummers in een playlist: even alle titels zien. Het lijstje gaat na 3 seconden vanzelf weg,
@@ -3881,25 +3913,27 @@ const pedalDir = e => PEDAL_NEXT.includes(e.key) ? 1 : PEDAL_PREV.includes(e.key
 const typingIn = el => !!el?.closest?.('textarea,select,[contenteditable="true"]') || (el?.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(el.type));
 // goto(±1) gaat naar het volgende/vorige onderdeel van de playlist (of null buiten een playlist)
 // end() geeft de onderkant van het lied op het scherm
+let autoHold = 0; // zolang het bladeren loopt, wacht het automatisch scrollen
 function pedalHandler(goto, end = () => Infinity) {
-  const step = d => {
+  const step = (d, page) => { // page: altijd een stuk scrollen, ook als het pedaal per lied bladert
     const foot = $('.playfoot')?.offsetHeight || 0;
     const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4 || end() <= window.innerHeight - foot + 2;
     const atTop = window.scrollY <= 2;
-    if (S.settings.pedalMode === 'song' && goto) return goto(d);
+    if (S.settings.pedalMode === 'song' && goto && !page) return goto(d);
     const load = d > 0 && $('#pages[data-load]'); // de PDF wordt nog geopend: even wachten, anders slaan we de rest van het blad over
     if (load) {
-      if (!load.dataset.next) load.addEventListener('laid', () => { if (load.isConnected) step(1); }, { once: true });
+      if (!load.dataset.next) load.addEventListener('laid', () => { if (load.isConnected) step(1, page); }, { once: true });
       load.dataset.next = '1'; return;
     }
     if (d > 0 ? atBottom : atTop) { if (goto) goto(d); else if (d > 0) toast('Einde van het lied'); }
     else {
       // niet verder dan wat er tussen de balken te zien is, anders sla je regels over
       const head = $('.kop'), stuck = head?.offsetHeight || $('.top')?.offsetHeight || 0;
+      autoHold = performance.now() + 700;
       window.scrollBy({ top: d * Math.min(window.innerHeight * 0.85, window.innerHeight - stuck - foot - 40), behavior: REDUCED() ? 'auto' : 'smooth' });
     }
   };
-  return e => {
+  const onKey = e => {
     if (!S.settings.pedal) return;
     const d = pedalDir(e);
     if (!d || e.ctrlKey || e.metaKey || e.altKey || (typingIn(e.target) && !(ANDROID && e.target.tagName === 'SELECT')) || $('#modalBg')) return; // na de keuzelijst voor capo of maat moet het pedaal gewoon bladeren
@@ -3908,6 +3942,26 @@ function pedalHandler(goto, end = () => Infinity) {
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     if (!e.repeat) step(d); // pedaal ingedrukt houden: niet doorrazen
   };
+  onKey.step = step; return onKey;
+}
+// 2x tikken met je vinger: een stuk verder in het lied, net als met het pedaal. Niet op knoppen, akkoorden of de post-it, en niet als je vinger tekent.
+function doubleTap(next, off = () => false) {
+  let down = null, tap = null;
+  const pd = e => {
+    const no = e.pointerType !== 'touch' || !e.isPrimary || off() || $('#modalBg') || (window.visualViewport?.scale || 1) > 1.05
+      || !e.target.closest?.('#body,.notepage') || e.target.closest('button,a,input,textarea,select,summary,[role=button],[data-c]');
+    if (no) { down = tap = null; return; }
+    down = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+  };
+  const pu = e => {
+    const d = down; down = null; if (!d || !e.isPrimary) return;
+    if (e.timeStamp - d.t > 300 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 14) { tap = null; return; }
+    if (tap && d.t - tap.t < 350 && Math.hypot(d.x - tap.x, d.y - tap.y) < 60) { tap = null; next(); } else tap = { t: e.timeStamp, x: d.x, y: d.y };
+  };
+  const pc = () => { down = tap = null; };
+  const evs = { pointerdown: pd, pointerup: pu, pointercancel: pc };
+  for (const k in evs) document.addEventListener(k, evs[k]);
+  cleanup.push(() => { for (const k in evs) document.removeEventListener(k, evs[k]); });
 }
 function showNoteItem(pl, index) {
   const it = pl.items[index], gone = it.type !== 'note'; // gone: een lied dat er niet meer is
@@ -3920,6 +3974,7 @@ function showNoteItem(pl, index) {
   const goto = d => (d > 0 ? $('#next') : $('#prev'))?.click(); // aan het begin en eind doet de knop niets
   stayAwake(); swipeTurn(goto);
   const onKey = pedalHandler(goto, () => $('.notepage')?.getBoundingClientRect().bottom ?? Infinity);
+  doubleTap(() => onKey.step(1, true));
   document.addEventListener('keydown', onKey); cleanup.push(() => document.removeEventListener('keydown', onKey));
 }
 
@@ -4512,6 +4567,7 @@ const MANUAL = [
     <li><b>Volledig scherm</b>: de knop met de vier hoekjes. Je ziet dan alleen de muziek. In een playlist blijven onderin het <b>vorige</b> en <b>volgende</b> lied staan, en vegen en het pedaal werken gewoon. Ook je post-it en de afspraken zijn dan even weg. Terug? Tik onderin op de knop met de hoekjes.</li>
     <li>Getransponeerd? Met <b>💾 Opslaan in …</b> bewaar je de nieuwe toonsoort vast.</li>
     <li>Tik op een akkoord in de tekst om te zien hoe je het speelt.</li>
+    <li><b>2x tikken</b> met je vinger op de muziek: een stuk verder in het lied. Aan het eind ga je in een playlist naar het volgende lied. Tekent je vinger mee met de pen? Dan werkt dit even niet.</li>
     <li>Rechtsboven: 🗒️ <b>post-it</b> bij het lied, en ✏️ <b>Bewerken</b> (titel, nummer, map, toonsoort, tempo en tekst; artiest, maatsoort en labels staan onder <b>Meer gegevens</b>).</li>
     <li>Zie je geen knoppen voor toonsoort, capo en <b>Akk</b>? Dan kan de app geen akkoorden op het blad vinden, bijv. bij een foto of een scan zonder notenbalken. Lukt het niet bij een PDF met akkoorden? Probeer <b>✏️ Bewerken → Tekst uit PDF halen</b>. Voor alle liederen tegelijk: <b>Meer → Akkoorden uit PDF's halen</b>.</li></ul>`],
   ['✍️', 'Schrijven met je stylus', `<ul>
