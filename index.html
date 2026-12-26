@@ -217,6 +217,12 @@ body.full .top{padding-left:max(12px,calc((100% - 1000px)/2));padding-right:max(
 .vbar .grp.capo-on select option{color:var(--ink);background:var(--card)}
 .vbar select{width:auto;min-height:0;padding:6px 28px 6px 10px;border:0;border-radius:8px;font-size:15px;font-weight:700;background-color:transparent;background-position:right 7px center}
 .vrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* Titel en knoppenbalk blijven samen staan als je scrolt. Op een liggende telefoon alleen de titel, anders blijft er te weinig muziek over. */
+.kop{position:sticky;top:0;z-index:5}
+.kop .vbar{position:static}
+@media(max-height:499px){.kop{display:contents}.kop .vbar{position:sticky}}
+/* Een staande tablet: alles net iets smaller, dan past ook volledig scherm op dezelfde regel */
+@media(min-width:700px) and (max-width:899px){.vrow{gap:5px}.vbar .grp{gap:0}.vrow .grp button{min-width:34px;padding:0 6px;font-size:15px}.vrow .key{font-size:16px;min-width:32px}.vrow select{padding:6px 24px 6px 8px;background-position:right 4px center}}
 .vbar .dbar{margin-top:8px;max-width:1000px}
 /* Makkelijker raken met een vinger: 44 px hoog, zonder dat je er iets van ziet */
 .vbar button{position:relative}
@@ -3630,10 +3636,10 @@ function openViewer(ctx) {
   if (Metro.el) Metro.forSong(song, afsTempo());
   cleanup.push(() => { if (Metro.song === song) { Metro.song = null; Metro.update(); } });
 
-  app.innerHTML = `<header class="top${pl ? ' play' : ''}"><a class="icon plain" href="${back}" aria-label="Terug">${ico('back')}</a>
+  app.innerHTML = `<div class="kop"><header class="top${pl ? ' play' : ''}"><a class="icon plain" href="${back}" aria-label="Terug">${ico('back')}</a>
     <h1>${song.number ? `<span style="color:var(--accent)">${esc(song.number)}</span> ` : ''}${esc(song.title)}<small>${esc(song.artist || (pl ? pl.name + ' · ' + niceDate(pl.date) : ''))}</small></h1>
     ${pl ? NUMS_BTN : ''}<button class="icon" id="noteBtn" title="Post-it bij dit lied (typen of schrijven)" aria-label="Post-it">${ico('note')}</button><a class="icon" href="#/edit/${song.id}" title="Bewerken" aria-label="Bewerken">${ico('pencil')}</a></header>
-    <div class="vbar" id="vbar"></div><div id="body"></div>
+    <div class="vbar" id="vbar"></div></div><div id="body"></div>
     ${pl ? `<div style="height:70px"></div><div class="playfoot"><button id="prev"></button><span class="pos">${ctx.index + 1} / ${pl.items.length}</span>${mxBtn()}<button id="next"></button></div>` : mxBtn('los')}`;
 
   let baseKey = songKey(song);
@@ -3887,7 +3893,11 @@ function pedalHandler(goto, end = () => Infinity) {
       load.dataset.next = '1'; return;
     }
     if (d > 0 ? atBottom : atTop) { if (goto) goto(d); else if (d > 0) toast('Einde van het lied'); }
-    else window.scrollBy({ top: d * window.innerHeight * 0.85, behavior: REDUCED() ? 'auto' : 'smooth' });
+    else {
+      // niet verder dan wat er tussen de balken te zien is, anders sla je regels over
+      const head = $('.kop'), stuck = head?.offsetHeight || $('.top')?.offsetHeight || 0;
+      window.scrollBy({ top: d * Math.min(window.innerHeight * 0.85, window.innerHeight - stuck - foot - 40), behavior: REDUCED() ? 'auto' : 'smooth' });
+    }
   };
   return e => {
     if (!S.settings.pedal) return;
@@ -4487,7 +4497,7 @@ const MANUAL = [
     <li>Handig voor een dienst: kies eerst een map en dan een toon, zo vind je snel liederen die goed op elkaar aansluiten.</li>
     <li>Wil je sommige mappen niet zien? <b>Meer → Mappen op het beginscherm</b>. Er wordt niets verwijderd.</li>
     <li>Lied weg? Veeg het naar links en tik op <b>Verwijderen</b>.</li></ul>`],
-  ['🎵', 'Een lied spelen', `<p>Bovenin een lied staat een balk met knoppen. Op een telefoon kun je die balk opzij schuiven.</p><ul>
+  ['🎵', 'Een lied spelen', `<p>Bovenin een lied staat een balk met knoppen. Die blijft staan als je naar beneden scrolt. Op een telefoon kun je de balk opzij schuiven. Hou je je telefoon liggend? Dan schuift de balk mee weg, zodat je meer muziek ziet.</p><ul>
     <li><b>− G +</b>: transponeren, een halve toon omlaag of omhoog. Akkoorden tussen maatstrepen, zoals <i>|G D|</i> in een intro, gaan ook mee.</li>
     <li><b>Capo</b>: kies de capo. De knop wordt <b>geel</b> zolang er een capo op staat, en de akkoorden passen zich aan. Het lied onthoudt de capo.</li>
     <li><b>Bladmuziek of alleen een PDF?</b> Dan zet de app de nieuwe akkoorden <b>in blauw</b> op het blad. De <b>noten</b> veranderen niet mee: met een capo klopt alles, in een andere toonsoort kloppen alleen de akkoorden. De gekozen toon wordt bewaard in een playlist.</li>
